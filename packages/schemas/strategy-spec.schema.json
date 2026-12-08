@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "glacial://schemas/strategy-spec/v0-draft",
+  "title": "GLACIAL declarative strategy specification (v0 DRAFT — architecture only)",
+  "description": "The single immutable strategy representation that must eventually drive backtesting, risk evaluation, ATLAS optimization, STRIX implementation verification, paper and live trading. DRAFT ONLY — full schema + safe compiler are the next authorized milestone (M3). It must NOT permit arbitrary code, expression eval, shell, network, or credential access; only allowlisted indicators/operators compiled onto C-Engine's existing *Config/FAMILY_SPECS primitives.",
+  "type": "object",
+  "required": ["schema_version", "name", "version", "universe", "entry", "exit", "risk"],
+  "properties": {
+    "schema_version": { "const": "strategy-spec/0-draft" },
+    "name": { "type": "string" },
+    "version": { "type": "integer", "minimum": 1 },
+    "timeframe": { "type": "string", "examples": ["5m", "1d"] },
+    "universe": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["static", "dynamic", "hybrid"] },
+        "symbols": { "type": "array", "items": { "type": "string" } },
+        "screen": { "type": "object", "description": "allowlisted screening rules (dynamic/hybrid)" }
+      }
+    },
+    "entry": { "$ref": "#/$defs/conditions" },
+    "exit": { "$ref": "#/$defs/conditions" },
+    "sizing": { "type": "object", "description": "allowlisted position-sizing policy" },
+    "risk": { "type": "object", "description": "declarative per-strategy risk policy (maps onto RiskLimits + a per-strategy layer)" },
+    "session": { "type": "object", "description": "trading-session restrictions" },
+    "execution": { "type": "object", "properties": { "mode": { "enum": ["paper", "live"] }, "fractional_shares": { "type": "boolean" } } }
+  },
+  "$defs": {
+    "conditions": {
+      "type": "object",
+      "description": "Boolean composition over allowlisted indicators/operators ONLY — no free expressions.",
+      "required": ["all"],
+      "properties": {
+        "all": { "type": "array", "items": { "$ref": "#/$defs/predicate" } },
+        "any": { "type": "array", "items": { "$ref": "#/$defs/predicate" } }
+      }
+    },
+    "predicate": {
+      "type": "object",
+      "required": ["indicator", "op"],
+      "properties": {
+        "indicator": { "type": "string", "description": "allowlisted indicator id (e.g. SMA, DI_PLUS, VWAP)" },
+        "params": { "type": "object" },
+        "op": { "enum": [">", "<", ">=", "<=", "crosses_above", "crosses_below"] },
+        "rhs": { "description": "number or another allowlisted indicator reference" }
+      }
+    }
+  }
+}

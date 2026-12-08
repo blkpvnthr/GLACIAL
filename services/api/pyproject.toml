@@ -1,0 +1,25 @@
+[project]
+name = "glacial-api"
+version = "0.1.0"
+description = "GLACIAL Financial Intelligence — backend API (auth, tenant context, read-only C-Engine adapter)"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.110,<0.116",
+    "uvicorn>=0.27,<0.35",
+    "pydantic>=2.6,<3",
+    "pyjwt[crypto]>=2.8,<3",
+    "httpx>=0.27,<0.29",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "psycopg[binary]>=3.1"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["glacial_api*"]

@@ -1,0 +1,52 @@
+"""Backend settings, resolved from the environment (own GLACIAL project only)."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from typing import Optional
+
+
+def _csv(v: Optional[str]) -> list[str]:
+    return [x.strip() for x in (v or "").split(",") if x.strip()]
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    # Supabase (GLACIAL's OWN project — never BLKPVNTHR.OS).
+    supabase_url: str = ""
+    supabase_issuer: str = ""          # e.g. https://<proj>.supabase.co/auth/v1
+    supabase_audience: str = "authenticated"
+    supabase_jwks_url: str = ""        # e.g. {supabase_url}/auth/v1/.well-known/jwks.json
+    supabase_hs256_secret: str = ""    # legacy shared-secret path (optional)
+    # CORS — locked to GLACIAL's own origins.
+    allowed_origins: tuple[str, ...] = field(default_factory=tuple)
+    # C-Engine gateway (server-side only; NEVER exposed to the browser).
+    cengine_gateway_base_url: str = ""
+    # M1 safety rails.
+    read_only: bool = True             # M1 is strictly read-only (no writes)
+    fixture_mode: bool = False         # serve recorded gateway fixtures (M1 verification)
+    dev_allow_anon: bool = False       # local dev only
+
+    @property
+    def auth_configured(self) -> bool:
+        return bool(self.supabase_issuer and (self.supabase_jwks_url or self.supabase_hs256_secret))
+
+
+def load_settings(env: Optional[dict] = None) -> Settings:
+    e = os.environ if env is None else env
+    url = e.get("GLACIAL_SUPABASE_URL", "").rstrip("/")
+    issuer = e.get("GLACIAL_SUPABASE_ISSUER") or (f"{url}/auth/v1" if url else "")
+    jwks = e.get("GLACIAL_SUPABASE_JWKS_URL") or (f"{url}/auth/v1/.well-known/jwks.json" if url else "")
+    return Settings(
+        supabase_url=url,
+        supabase_issuer=issuer,
+        supabase_audience=e.get("GLACIAL_SUPABASE_AUDIENCE", "authenticated"),
+        supabase_jwks_url=jwks,
+        supabase_hs256_secret=e.get("GLACIAL_SUPABASE_HS256_SECRET", ""),
+        allowed_origins=tuple(_csv(e.get("GLACIAL_ALLOWED_ORIGINS"))),
+        cengine_gateway_base_url=e.get("GLACIAL_CENGINE_GATEWAY_URL", ""),
+        read_only=e.get("GLACIAL_READ_ONLY", "1").lower() not in {"0", "false", "no"},
+        fixture_mode=e.get("GLACIAL_FIXTURE_MODE", "").lower() in {"1", "true", "yes"},
+        dev_allow_anon=e.get("GLACIAL_DEV_ALLOW_ANON", "").lower() in {"1", "true", "yes"},
+    )

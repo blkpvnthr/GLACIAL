@@ -1,0 +1,56 @@
+name: glacial-ci
+
+# Independent GLACIAL CI (M1.9). Local-qualified; not yet wired to a hosted runner.
+on:
+  push: { branches: [main] }
+  pull_request: {}
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: apps/web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '24', cache: 'npm', cache-dependency-path: apps/web/package-lock.json }
+      - run: npm ci
+      - run: npm run lint --if-present
+      - run: npx tsc --noEmit        # type check
+      - run: npm run build           # production build
+      - run: npm run test --if-present
+
+  api:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: services/api } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -e '.[dev]'
+      - run: python -m pytest -q    # unit + tenant-isolation tests
+
+  migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: pg, POSTGRES_DB: glacial }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: apply migration + RLS isolation test
+        run: |
+          export PGPASSWORD=pg
+          cat infrastructure/verify/00_stub_auth.sql \
+              supabase/migrations/*.sql \
+              infrastructure/verify/01_rls_test.sql \
+            | psql -h localhost -U postgres -d glacial -v ON_ERROR_STOP=1 -q
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v2

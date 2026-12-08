@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "glacial://schemas/envelope/v1",
+  "title": "GLACIAL ownership envelope (v1)",
+  "description": "Common tenant + workload ownership envelope wrapped around every engine payload (C-Engine, STRIX, ATLAS). The engines themselves may not carry tenant identity (C-Engine is per-account; ATLAS observatory events carry only a sequence); GLACIAL's adapters add this envelope so every artifact is attributable and isolable per tenant.",
+  "type": "object",
+  "required": ["tenant_id", "engine", "state"],
+  "properties": {
+    "tenant_id": { "type": "string", "description": "owning GLACIAL tenant" },
+    "workload_id": { "type": ["string", "null"], "description": "correlates a multi-engine workload" },
+    "engine": { "enum": ["cengine", "strix", "atlas"] },
+    "state": { "enum": ["ok", "stale", "unavailable", "pending"] },
+    "as_of_ns": { "type": ["integer", "null"] },
+    "source": { "type": "string" },
+    "correlation_id": { "type": ["string", "null"] },
+    "detail": { "type": ["string", "null"] },
+    "data": {}
+  }
+}
