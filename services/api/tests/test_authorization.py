@@ -268,6 +268,24 @@ def test_api_expired_token_cannot_authorize_live_operation():
     assert r.status_code == 401
 
 
+def test_api_live_user_aal1_blocked_from_protected_read():
+    # Defense in depth (directive §6): a user with an active live authorization must present AAL2
+    # for ANY protected tenant route, not only live writes. AAL1 read → 403 mfa_required; AAL2 read
+    # passes the assurance gate (fixture adapter → not an mfa denial).
+    c = _client(entitlements={"tA": PRO_LIVE}, trading={("tA", "acct"): ACTIVE_AUTHZ})
+    r1 = c.get("/api/trading/acct/positions", headers=_hdr(_mint("u", aal="aal1")))
+    assert r1.status_code == 403 and r1.json()["code"] == "mfa_required"
+    r2 = c.get("/api/trading/acct/positions", headers=_hdr(_mint("u", aal="aal2")))
+    assert not (r2.status_code == 403 and r2.json().get("code") == "mfa_required")
+
+
+def test_api_non_live_user_aal1_allowed_protected_read():
+    # A user with NO live authorization is never forced to MFA for reads.
+    c = _client(entitlements={"tA": FREE})
+    r = c.get("/api/trading/acct/positions", headers=_hdr(_mint("u", aal="aal1")))
+    assert not (r.status_code == 403 and r.json().get("code") == "mfa_required")
+
+
 def test_api_cross_tenant_live_operation_denied():
     # user u is a member of tA only; targeting tB via X-Tenant-Id is denied.
     c = _client(

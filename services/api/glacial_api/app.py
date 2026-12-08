@@ -138,6 +138,13 @@ def create_app(
         return Principal(user_id=user_id, email=claims.get("email"), memberships=memberships,
                          assurance=assurance_from_claims(claims))
 
+    def _enforce_session_assurance(principal: Principal) -> None:
+        # A user with an ACTIVE live-trading authorization must present AAL2 for ANY protected
+        # tenant route, not only live writes (directive §6, defense in depth). Users without a
+        # live authorization are unaffected — session_assurance returns ALLOW for them.
+        if authz is not None:
+            _raise_on_deny(authz.session_assurance(principal))
+
     def require_tenant(
         tenant_id: str = Path(..., min_length=1),
         principal: Principal = Depends(current_principal),
@@ -145,6 +152,7 @@ def create_app(
         # Never trust the path tenant id without verifying membership of the AUTHENTICATED user.
         if not principal.may_access_tenant(tenant_id):
             raise CrossTenantDenied(f"not a member of tenant {tenant_id!r}")
+        _enforce_session_assurance(principal)
         return tenant_id, principal
 
     # ---- routes --------------------------------------------------------------
@@ -224,10 +232,13 @@ def create_app(
         if x_tenant_id:
             if not principal.may_access_tenant(x_tenant_id):
                 raise CrossTenantDenied(f"not a member of tenant {x_tenant_id!r}")
-            return x_tenant_id, principal
-        if len(principal.memberships) == 1:
-            return principal.memberships[0].tenant_id, principal
-        raise Forbidden("ambiguous tenant; supply X-Tenant-Id")
+            tenant = x_tenant_id
+        elif len(principal.memberships) == 1:
+            tenant = principal.memberships[0].tenant_id
+        else:
+            raise Forbidden("ambiguous tenant; supply X-Tenant-Id")
+        _enforce_session_assurance(principal)
+        return tenant, principal
 
     def _unavailable(account: str, detail: str) -> dict:
         return {"account": account, "state": "unavailable", "as_of_ns": None,

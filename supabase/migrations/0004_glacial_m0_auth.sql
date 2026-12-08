@@ -166,7 +166,9 @@ declare
   v_tenant uuid;
   v_email  text;
   v_meta   jsonb;
-  v_slug   text := 'ws-' || left(replace(p_user::text, '-', ''), 16);
+  -- Full user-id hex (not truncated) so the slug is collision-free — two users can never map to
+  -- the same workspace slug and thus never inject an owner membership into each other's workspace.
+  v_slug   text := 'ws-' || replace(p_user::text, '-', '');
   v_name   text;
 begin
   if p_user is null then
@@ -259,18 +261,21 @@ create policy sec_prefs_self_upd on public.security_preferences
   using (user_id = (select auth.uid()))
   with check (user_id = (select auth.uid()));
 
--- onboarding_state: strictly the owning user; self-write advances own onboarding.
+-- onboarding_state: strictly the owning user AND only for a workspace they belong to — the
+-- membership predicate on write prevents inserting/advancing onboarding rows for an arbitrary
+-- (foreign) tenant id.
 drop policy if exists onboarding_self_read on public.onboarding_state;
 create policy onboarding_self_read on public.onboarding_state
   for select to authenticated using (user_id = (select auth.uid()));
 drop policy if exists onboarding_self_ins on public.onboarding_state;
 create policy onboarding_self_ins on public.onboarding_state
-  for insert to authenticated with check (user_id = (select auth.uid()));
+  for insert to authenticated
+  with check (user_id = (select auth.uid()) and public.is_tenant_member(tenant_id));
 drop policy if exists onboarding_self_upd on public.onboarding_state;
 create policy onboarding_self_upd on public.onboarding_state
   for update to authenticated
-  using (user_id = (select auth.uid()))
-  with check (user_id = (select auth.uid()));
+  using (user_id = (select auth.uid()) and public.is_tenant_member(tenant_id))
+  with check (user_id = (select auth.uid()) and public.is_tenant_member(tenant_id));
 
 -- service_authorizations: only workspace admins/owners may read; NO client writes
 -- (issuing/revoking engine authorizations is a backend-only, service-role operation).

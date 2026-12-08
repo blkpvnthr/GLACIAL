@@ -16,10 +16,16 @@ grant select on public.service_authorizations     to authenticated;
 grant select, insert, update on public.security_preferences to authenticated;
 grant select, insert, update on public.onboarding_state      to authenticated;
 
--- Helper functions callable by the app (self-scoped; safe to expose).
+-- Helper functions callable by the app. ONLY the self-scoped ones are exposed to authenticated:
+--   • current_user_requires_mfa() wraps auth.uid()           → safe (reveals only the caller)
+--   • live_trading_enabled(tenant,account) is is_tenant_member-gated → safe (members only)
+-- user_requires_mfa(uuid) takes an ARBITRARY user id and is SECURITY DEFINER (bypasses RLS), so
+-- exposing it would let any authenticated caller probe another user's live-trading/MFA posture
+-- (information disclosure). It is a backend-only primitive → service_role only.
 grant execute on function public.current_user_requires_mfa()         to authenticated;
-grant execute on function public.user_requires_mfa(uuid)             to authenticated;
 grant execute on function public.live_trading_enabled(uuid, uuid)    to authenticated;
+revoke execute on function public.user_requires_mfa(uuid)            from public;
+grant  execute on function public.user_requires_mfa(uuid)            to service_role;
 
 -- Self-provisioning: authenticated may provision ONLY themselves (provision_me → auth.uid()).
 -- provision_user(uuid) is a privileged backend operation — service_role only; EXECUTE is

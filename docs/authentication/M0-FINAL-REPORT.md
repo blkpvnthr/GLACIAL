@@ -72,15 +72,34 @@ ACCOUNT-RECOVERY, OAUTH-CONFIGURATION, DEPLOYMENT-RUNBOOK, ACCEPTANCE-LEDGER, an
   blocked by B1.
 
 ## 4. Security findings & resolution
-- **Lock-contention / sign-up-fragility of an `auth.users` INSERT trigger** (discovered when the first
-  migration apply deadlocked against GoTrue): **resolved** by replacing the trigger with an
-  idempotent, advisory-locked, backend-invoked `provision_user`/`provision_me` — lock-free and does
-  not break sign-up on error.
-- **Plain `supabase/.env` not gitignored** (would allow committing real OAuth secrets): **resolved**
-  (added `.env` to `supabase/.gitignore`; only `.env.example` is tracked).
-- No critical/high findings open at close pending the independent review in §6. (Known residual: the
-  `GLACIAL_DEV_ALLOW_ANON` dev backdoor must remain false in any non-local deployment — documented in
-  DEPLOYMENT-RUNBOOK.)
+An **independent adversarial security review** (static/logic) attacked all seven binding properties
+(conditional-MFA bypass, tenant isolation/RLS, authorization gaps, provisioning, secret exposure, JWT/
+session, identity linking). It found **no CRITICAL and no HIGH findings** and confirmed the core
+properties HOLD (AAL spoofing impossible — `aal` only from a signature-verified JWT; AAL2 checked
+independently of and after authorization; route ordering sound; privilege tables service-role-write-
+only; provisioning idempotent/race-safe; no secret exposure; JWT iss/aud/exp/alg verified; linking
+requires an authenticated session). Pre-review fixes and the review's findings were all resolved:
+
+- **Lock-contention / sign-up fragility of an `auth.users` INSERT trigger** (found when the first
+  migration apply deadlocked against GoTrue) → **resolved**: replaced with idempotent, advisory-locked,
+  backend-invoked `provision_user`/`provision_me` (lock-free; cannot break sign-up on error).
+- **Plain `supabase/.env` not gitignored** → **resolved**: added `.env` to `supabase/.gitignore`.
+- **[MEDIUM] `user_requires_mfa(uuid)` over-granted to `authenticated`** (a SECURITY DEFINER function
+  taking an arbitrary user id → could disclose any user's live-trading/MFA status) → **resolved**:
+  `REVOKE … FROM PUBLIC`, `GRANT … TO service_role` only; the self-scoped `current_user_requires_mfa()`
+  remains exposed (0005).
+- **[LOW] `onboarding_state` INSERT/UPDATE scoped only to `user_id`** (could write rows for a foreign
+  tenant id) → **resolved**: added `public.is_tenant_member(tenant_id)` to the write `WITH CHECK` (0004).
+- **[LOW] `session_assurance` defined/tested but not wired** → **resolved**: enforced in the tenant-route
+  dependencies so a live-authorized user's AAL1 session is blocked from ALL protected routes, not just
+  live writes (defense in depth; +2 tests).
+- **[LOW] provisioning slug truncated to 16 hex chars** (theoretical ~2⁶⁰ collision → cross-tenant
+  owner-membership injection) → **resolved**: slug now uses the full, collision-free user id (0004).
+- **[INFO] residuals (documented, no code change):** `GLACIAL_DEV_ALLOW_ANON` is a dev-only auth bypass
+  that must stay false in any non-local deployment; production must use JWKS (asymmetric) JWT
+  verification, not the HS256 shared-secret path. Both are called out in DEPLOYMENT-RUNBOOK.
+
+Post-fix: backend suite **76 passed**; all migrations re-parse valid.
 
 ## 5. Database changes
 - `supabase/migrations/0004_glacial_m0_auth.sql` (36 stmts) — 5 tables + RLS + helper fns + provisioning.
@@ -92,7 +111,19 @@ Supabase Auth (GoTrue) is confirmed canonical and **extended** (OAuth, identity 
 AAL, JWT assurance). No second identity provider was introduced (directive §3).
 
 ## 7. Frontend build & browser qualification
-_(finalized after the frontend workstream completes)_
+- **`npm run build` (tsc --noEmit && vite build) PASSES** — independently re-run; 2911 modules; all
+  auth views code-split (LoginPage, RegisterPage, VerifyEmailPage, ForgotPasswordPage,
+  ResetPasswordPage, AuthCallbackPage, MfaEnrollPage, MfaChallengePage, AccountSecurityPage). oxlint
+  clean for new code. 18 new files under `apps/web/src/` + edits to `router.tsx`/`main.tsx`.
+- Auth UX: Login (Google/GitHub + email/password + visibility toggle + create-account/forgot/ToS/
+  Privacy), Register (no mandatory MFA), email verify, password recovery/reset, PKCE callback
+  (bare-code `exchangeCodeForSession`), TOTP enroll + step-up (`getAuthenticatorAssuranceLevel` →
+  `/mfa-challenge` when `nextLevel==='aal2'`), Account Security (identities with last-method guard,
+  MFA, sessions, live-trading status from `/api/me`). `RequireAuth` guard is supplementary; the
+  backend is authoritative.
+- **Browser qualification (Playwright/screenshot): BLOCKED (B1/B2)** — needs a running stack +
+  provider credentials; the claude-in-chrome extension was not connected this session. The build +
+  type-check + code-split chunks are the frontend evidence captured here.
 
 ## 8. External configuration requirements (consolidated owner request)
 1. **Google OAuth app** → set `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` / `_SECRET`; redirect URI
