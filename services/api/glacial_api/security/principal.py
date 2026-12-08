@@ -8,9 +8,10 @@ client-supplied tenant id.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
+from .assurance import AAL, Assurance
 from .roles import Role, role_at_least
 
 
@@ -25,6 +26,16 @@ class Principal:
     user_id: str
     email: Optional[str]
     memberships: tuple[TenantMembership, ...]
+    # Assurance is derived ONLY from the verified JWT (see security.assurance). Defaults to
+    # AAL1 so any principal constructed without explicit assurance is treated as the lower
+    # assurance level — fail-closed.
+    assurance: Assurance = field(
+        default_factory=lambda: Assurance(aal=AAL.AAL1, authenticated_at=None, session_id=None)
+    )
+
+    @property
+    def aal(self) -> AAL:
+        return self.assurance.aal
 
     def _membership(self, tenant_id: str) -> Optional[TenantMembership]:
         for m in self.memberships:

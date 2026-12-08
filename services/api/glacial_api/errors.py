@@ -32,6 +32,27 @@ class WriteDisabled(Forbidden):
     code = "write_disabled"
 
 
+# ── M0 authorization denials (all 403; stable codes mirror AuthzReason) ──
+class MfaRequired(Forbidden):
+    code = "mfa_required"
+
+
+class ReauthRequired(Forbidden):
+    code = "reauth_required"
+
+
+class TradingNotAuthorized(Forbidden):
+    code = "trading_not_authorized"
+
+
+class EntitlementInsufficient(Forbidden):
+    code = "entitlement_insufficient"
+
+
+class RoleInsufficient(Forbidden):
+    code = "role_insufficient"
+
+
 class UpstreamUnavailable(ApiError):
     status, code = 503, "upstream_unavailable"
 

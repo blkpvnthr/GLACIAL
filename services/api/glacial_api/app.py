@@ -9,6 +9,7 @@ read-only in M1; write routes return 403 write_disabled.
 from __future__ import annotations
 
 import logging
+import time
 import uuid
 from typing import Any, Optional
 
@@ -21,11 +22,42 @@ from .adapters.cengine import (
     FixtureGatewayTransport,
     HttpGatewayTransport,
 )
+from .authorization import AuthorizationService, AuthzReason, Decision
 from .config import Settings, load_settings
-from .errors import ApiError, CrossTenantDenied, Forbidden, Unauthenticated, WriteDisabled
+from .errors import (
+    ApiError,
+    CrossTenantDenied,
+    EntitlementInsufficient,
+    Forbidden,
+    MfaRequired,
+    ReauthRequired,
+    RoleInsufficient,
+    TradingNotAuthorized,
+    Unauthenticated,
+    WriteDisabled,
+)
 from .repo import MembershipRepository
+from .security.assurance import AAL, assurance_from_claims
 from .security.jwt_verify import JwtError, JwtVerifier
 from .security.principal import Principal
+
+# AuthzReason → typed API error (all 403; 401 is reserved for authentication).
+_DENY_ERROR = {
+    AuthzReason.CROSS_TENANT_DENIED: CrossTenantDenied,
+    AuthzReason.ROLE_INSUFFICIENT: RoleInsufficient,
+    AuthzReason.ENTITLEMENT_INSUFFICIENT: EntitlementInsufficient,
+    AuthzReason.TRADING_NOT_AUTHORIZED: TradingNotAuthorized,
+    AuthzReason.MFA_REQUIRED: MfaRequired,
+    AuthzReason.REAUTH_REQUIRED: ReauthRequired,
+}
+
+
+def _raise_on_deny(decision: Decision) -> None:
+    """Map a denied authorization Decision to its typed 403 error (fail-closed default)."""
+    if decision.allowed:
+        return
+    err = _DENY_ERROR.get(decision.reason, Forbidden)
+    raise err(decision.detail or decision.reason.value)
 
 _audit = logging.getLogger("glacial.audit")
 
@@ -53,9 +85,13 @@ def create_app(
         transport = (FixtureGatewayTransport({}) if settings.fixture_mode or not settings.cengine_gateway_base_url
                      else HttpGatewayTransport(settings.cengine_gateway_base_url))
         adapter = CEngineReadOnlyAdapter(transport, repo)
+    # Centralized authorization boundary (directive §6/§8). Deterministic; routes inject now().
+    authz = (AuthorizationService(repo, reauth_max_age_seconds=settings.reauth_max_age_seconds)
+             if repo is not None else None)
 
     app = FastAPI(title="GLACIAL API", version="0.1.0", docs_url=None, redoc_url=None)
     app.state.settings = settings
+    app.state.authz = authz
 
     if settings.allowed_origins:
         app.add_middleware(
@@ -98,7 +134,9 @@ def create_app(
         if not user_id:
             raise Unauthenticated("token has no subject")
         memberships = tuple(repo.memberships_for(user_id)) if repo else ()
-        return Principal(user_id=user_id, email=claims.get("email"), memberships=memberships)
+        # Assurance (AAL/recent-auth/session) is derived ONLY from the verified claims.
+        return Principal(user_id=user_id, email=claims.get("email"), memberships=memberships,
+                         assurance=assurance_from_claims(claims))
 
     def require_tenant(
         tenant_id: str = Path(..., min_length=1),
@@ -120,10 +158,31 @@ def create_app(
 
     @app.get("/api/me")
     async def me(principal: Principal = Depends(current_principal)) -> dict[str, Any]:
+        # The frontend uses this post-login to decide step-up (mfa_required), onboarding
+        # routing, and entitlement-gated UI. Authorization itself is ALWAYS re-checked
+        # server-side per operation — these values are for UX, never the security boundary.
+        requires_mfa = bool(authz.requires_mfa(principal)) if authz else False
+        tenants = []
+        for m in principal.memberships:
+            ent = repo.entitlement_for(m.tenant_id) if repo else None
+            ob = repo.onboarding_for(principal.user_id, m.tenant_id) if repo else None
+            tenants.append({
+                "tenant_id": m.tenant_id,
+                "role": m.role.value,
+                "entitlement": ({"plan": ent.plan, "status": ent.status,
+                                 "live_trading_capable": ent.live_trading_capable} if ent else None),
+                "onboarding": ({"status": ob.status, "current_step": ob.current_step,
+                                "last_completed_step": ob.last_completed_step} if ob else None),
+            })
         return {
             "user_id": principal.user_id,
             "email": principal.email,
-            "tenants": [{"tenant_id": m.tenant_id, "role": m.role.value} for m in principal.memberships],
+            "assurance": {
+                "aal": principal.aal.value,
+                "mfa_required": requires_mfa,
+                "mfa_satisfied": principal.assurance.satisfies(AAL.AAL2),
+            },
+            "tenants": tenants,
         }
 
     @app.get("/api/tenants/{tenant_id}/accounts")
@@ -243,6 +302,40 @@ def create_app(
     async def t_other(account: str, sub: str, ctx: tuple = Depends(current_tenant)) -> Any:
         _authorize_account(ctx[0], account)
         return _unavailable(account, f"'{sub}' not available in the M2 read-only foundation")
+
+    # ───────────── M0: live-trading operations — the enforced authorization boundary ──────────
+    # Live trading is NOT activated in M0 (directive §7). These endpoints EXIST so the backend
+    # can DEMONSTRABLY reject unauthorized live operations with precise, independent reasons
+    # (mfa_required / trading_not_authorized / entitlement_insufficient / role_insufficient /
+    # reauth_required / cross_tenant_denied). Declared BEFORE the write catch-all so the
+    # specific paths match first.
+    def _require_authz() -> AuthorizationService:
+        if authz is None:
+            raise ApiError("authorization not configured", status=503, code="authz_unconfigured")
+        return authz
+
+    @app.post("/api/trading/{account}/live/authorize")
+    async def t_live_authorize(account: str, ctx: tuple = Depends(current_tenant)) -> Any:
+        tenant_id, principal = ctx
+        _authorize_account(tenant_id, account)
+        decision = _require_authz().authorize_enable_live_trading(
+            principal, tenant_id, account, now=int(time.time()))
+        _raise_on_deny(decision)  # 403 + precise reason if any gate fails
+        # Every identity/role/entitlement/assurance/reauth gate passed. Activation itself is
+        # disabled in M0 — NEVER flip the live bit here (directive §7).
+        if not settings.allow_live_activation:
+            return {"account": account, "status": "prerequisites_satisfied", "activated": False,
+                    "detail": "live-trading activation is disabled in M0 (directive §7)"}
+        raise WriteDisabled("live activation path is not implemented in M0")
+
+    @app.post("/api/trading/{account}/live/orders")
+    async def t_live_order(account: str, ctx: tuple = Depends(current_tenant)) -> Any:
+        tenant_id, principal = ctx
+        _authorize_account(tenant_id, account)
+        decision = _require_authz().authorize_live_operation(
+            principal, tenant_id, account, now=int(time.time()), require_recent_reauth=True)
+        _raise_on_deny(decision)  # in M0 no account is authorized → 403 (never reaches submission)
+        raise WriteDisabled("live order submission is disabled in M0 (directive §7)")
 
     # Writes: disabled everywhere in M2 (read-only).
     @app.post("/api/trading/{account}/{sub:path}")

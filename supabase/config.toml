@@ -160,7 +160,16 @@ site_url = "http://127.0.0.1:3000"
 # The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
 # external_url = ""
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-additional_redirect_urls = ["https://127.0.0.1:3000"]
+# GLACIAL's OAuth callback is `${origin}/auth/callback` (PKCE exchange owned by the frontend).
+# Every origin the app is served from must be listed here AND registered as an authorized
+# redirect URI in the Google / GitHub OAuth apps (see docs/authentication/OAUTH-CONFIGURATION.md).
+# Tighten to the exact production origin(s) before go-live; never leave a wildcard.
+additional_redirect_urls = [
+  "http://127.0.0.1:3000/auth/callback",
+  "http://localhost:5173/auth/callback",
+  "http://localhost:5179/auth/callback",
+  "https://app.glacial.example/auth/callback",
+]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
 jwt_expiry = 3600
 # JWT issuer URL. If not set, defaults to auth.external_url.
@@ -176,13 +185,17 @@ refresh_token_reuse_interval = 10
 enable_signup = true
 # Allow/disallow anonymous sign-ins to your project.
 enable_anonymous_sign_ins = false
-# Allow/disallow testing manual linking of accounts
-enable_manual_linking = false
+# Allow/disallow testing manual linking of accounts. GLACIAL ENABLES this for safe, explicit
+# identity linking: supabase.auth.linkIdentity() requires an already-authenticated session, so a
+# user links a second provider to THEIR OWN account — never a merge driven by an unverified
+# email (directive §9). Account-takeover-via-linking is prevented because linking is initiated
+# by the signed-in user, not by an inbound OAuth identity claiming a matching email.
+enable_manual_linking = true
 # Passwords shorter than this value will be rejected as weak. Minimum 6, recommended 8 or more.
-minimum_password_length = 6
+minimum_password_length = 8
 # Passwords that do not meet the following requirements will be rejected as weak. Supported values
 # are: `letters_digits`, `lower_upper_letters_digits`, `lower_upper_letters_digits_symbols`
-password_requirements = ""
+password_requirements = "lower_upper_letters_digits"
 
 # Configure passkey sign-ins.
 # [auth.passkey]
@@ -222,10 +235,10 @@ enable_signup = true
 # If enabled, a user will be required to confirm any email change on both the old, and new email
 # addresses. If disabled, only the new email is required to confirm.
 double_confirm_changes = true
-# If enabled, users need to confirm their email address before signing in.
-enable_confirmations = false
-# If enabled, users will need to reauthenticate or have logged in recently to change their password.
-secure_password_change = false
+# GLACIAL REQUIRES email verification before an email/password user can sign in (directive §4).
+enable_confirmations = true
+# GLACIAL requires a recent login / reauthentication to change the password (directive §12).
+secure_password_change = true
 # Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.
 max_frequency = "1s"
 # Number of characters used in the email OTP.
@@ -268,12 +281,12 @@ max_frequency = "5s"
 # [auth.sms.test_otp]
 # 4152127777 = "123456"
 
-# Configure logged in session timeouts.
-# [auth.sessions]
+# Configure logged in session timeouts (directive §10/§12 session management).
+[auth.sessions]
 # Force log out after the specified duration.
-# timebox = "24h"
+timebox = "24h"
 # Force log out if the user has been inactive longer than the specified duration.
-# inactivity_timeout = "8h"
+inactivity_timeout = "8h"
 
 # This hook runs before a new user is created and allows developers to reject the request based on the incoming user object.
 # [auth.hook.before_user_created]
@@ -298,10 +311,12 @@ auth_token = "env(SUPABASE_AUTH_SMS_TWILIO_AUTH_TOKEN)"
 # Control how many MFA factors can be enrolled at once per user.
 max_enrolled_factors = 10
 
-# Control MFA via App Authenticator (TOTP)
+# Control MFA via App Authenticator (TOTP). GLACIAL enables TOTP as the primary MFA factor —
+# optional for ordinary users, MANDATORY for live-trading-enabled accounts (enforced at the
+# backend authorization boundary, not here). Requires the Supabase Pro plan in the cloud.
 [auth.mfa.totp]
-enroll_enabled = false
-verify_enabled = false
+enroll_enabled = true
+verify_enabled = true
 
 # Configure MFA via Phone Messaging
 [auth.mfa.phone]
@@ -332,6 +347,36 @@ url = ""
 # If enabled, the nonce check will be skipped. Required for local sign in with Google auth.
 skip_nonce_check = false
 # If enabled, it will allow the user to successfully authenticate when the provider does not return an email address.
+email_optional = false
+
+# ─────────────────────────────── GLACIAL OAuth providers ───────────────────────────────
+# Application-side integration is COMPLETE (directive §5). Real client credentials are a
+# documented external blocker — set the env vars below (local supabase .env, or the hosted
+# project's Auth settings) to activate. Secrets are NEVER committed; only env() references are.
+# Authorized redirect URI for both providers (configured in the Google/GitHub app):
+#   https://<project-ref>.supabase.co/auth/v1/callback   (hosted)
+#   http://127.0.0.1:54621/auth/v1/callback              (local)
+# See docs/authentication/OAUTH-CONFIGURATION.md for the exact setup.
+[auth.external.google]
+enabled = true
+client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
+secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
+redirect_uri = ""
+# Local-only: Google ID tokens carry a nonce; the local flow skips the check. Keep FALSE in prod.
+skip_nonce_check = false
+# Require a verified email from Google (GLACIAL resolves identity on verified email only).
+email_optional = false
+
+[auth.external.github]
+enabled = true
+client_id = "env(SUPABASE_AUTH_EXTERNAL_GITHUB_CLIENT_ID)"
+secret = "env(SUPABASE_AUTH_EXTERNAL_GITHUB_SECRET)"
+redirect_uri = ""
+url = ""
+# GitHub users may hide their public email. The OAuth app MUST request the `user:email` scope so
+# GoTrue can read the primary VERIFIED email via the GitHub API. We keep email REQUIRED (not
+# optional) so every GLACIAL account resolves to a verified email; private-email handling is the
+# `user:email` scope, not email_optional (directive §4).
 email_optional = false
 
 # Allow Solana wallet holders to sign in to your project via the Sign in with Solana (SIWS, EIP-4361) standard.

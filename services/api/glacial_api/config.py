@@ -27,6 +27,11 @@ class Settings:
     read_only: bool = True             # M1 is strictly read-only (no writes)
     fixture_mode: bool = False         # serve recorded gateway fixtures (M1 verification)
     dev_allow_anon: bool = False       # local dev only
+    # M0 authorization.
+    reauth_max_age_seconds: int = 300  # recent-reauth window for sensitive live operations
+    # Live-trading activation remains DISABLED in M0 (directive §7). Even when every gate
+    # passes, the API refuses to flip the live bit while this is false. Server-side only.
+    allow_live_activation: bool = False
 
     @property
     def auth_configured(self) -> bool:
@@ -49,4 +54,6 @@ def load_settings(env: Optional[dict] = None) -> Settings:
         read_only=e.get("GLACIAL_READ_ONLY", "1").lower() not in {"0", "false", "no"},
         fixture_mode=e.get("GLACIAL_FIXTURE_MODE", "").lower() in {"1", "true", "yes"},
         dev_allow_anon=e.get("GLACIAL_DEV_ALLOW_ANON", "").lower() in {"1", "true", "yes"},
+        reauth_max_age_seconds=int(e.get("GLACIAL_REAUTH_MAX_AGE_SECONDS", "300") or "300"),
+        allow_live_activation=e.get("GLACIAL_ALLOW_LIVE_ACTIVATION", "").lower() in {"1", "true", "yes"},
     )

@@ -6,3 +6,6 @@
 .env.keys
 .env.local
 .env.*.local
+
+# Never commit real provider secrets (only .env.example is tracked).
+.env
