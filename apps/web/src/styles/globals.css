@@ -1,0 +1,25 @@
+@import 'tailwindcss';
+
+/*
+ * GLACIAL base. The trading surface carries its own scoped design system
+ * (features/trading/theme.css, scoped to `.cengine`), which implements the approved
+ * light-grey + turquoise tokens. This file only provides a neutral app baseline so the
+ * shell renders before/around that scope.
+ */
+:root {
+  --glacial-bg: #eef0f4;
+  --glacial-slate: #203746;
+  --glacial-accent: #03e3fc;
+  color-scheme: light;
+}
+
+html, body, #root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--glacial-bg);
+  color: var(--glacial-slate);
+  font-family: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  -webkit-font-smoothing: antialiased;
+}
