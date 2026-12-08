@@ -3,8 +3,9 @@
 **Milestone:** M0 (Commercial Authentication, Identity & Conditional MFA)
 **Repository:** `/Users/blkpvnthr/GLACIAL` (standalone; engines unmodified)
 **Branch:** `feature/glacial-m0-authentication` (off M2 tip `2d70d64`)
-**Security-core commit:** `afb1d40` · **Recovery tag:** `glacial-m0-authentication-local` (created at close)
-**Backend tests:** 74 passed · **Migrations:** parse-valid (pglast) · **Frontend:** `npm run build` — see §7
+**Commits:** `afb1d40` backend → `77a56c4` frontend → `0439d77` docs → `af3ddc7` security hardening
+**Recovery tag:** `glacial-m0-authentication-local`
+**Backend tests:** 76 passed · **Migrations:** parse-valid (pglast) · **Frontend:** `npm run build` passes (§7)
 
 ---
 
