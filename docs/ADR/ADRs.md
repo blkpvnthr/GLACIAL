@@ -41,3 +41,29 @@ duplicated or modified by GLACIAL.
 One immutable allowlisted spec drives backtest/risk/optimization/verification/execution. No
 arbitrary code/eval/shell/network/creds. Maps onto C-Engine's existing primitives. Implemented in
 M3 (authorized separately). See STRATEGY_SPECIFICATION_ARCHITECTURE.md.
+
+## ADR-0009 — Account identity separation (Accepted)
+Distinguish user / tenant / internal-account (`account_id`) / brokerage-account (provider +
+provider_account_id) / connection / environment / runtime / strategy-deployment. Never use `tenant_id`
+as the account identifier. One registry row per brokerage account; one runtime per account.
+
+## ADR-0010 — Credential storage by reference (Accepted)
+Registry/connection rows store an opaque `credential_reference` into a secure server-side store, never a
+plaintext key; the resolved secret never reaches the frontend/AI agent. `public_view` omits secrets.
+
+## ADR-0011 — Preserve + generalize the single-writer lease (Accepted)
+Keep C-Engine's `RuntimeOwnershipGuard`; generalize its identity source from the 2-account env to the
+registry. Process separation alone is not tenant isolation (lease + account-scoped state + RLS together).
+
+## ADR-0012 — Legacy 2-account compatibility is non-negotiable (Accepted)
+The C-Engine registry refactor is additive (`account01/02` remain the default path); the full regression
+suite must pass in an isolated worktree before production. Deferred from M2 (not rushed into the live engine).
+
+## ADR-0013 — Account-scoped telemetry authorization (Accepted)
+Every subscription authenticated + tenant/account-authorized; every event carries ownership context;
+fixture events labeled. SSE in M2; the gateway WS relay is a later authorized integration.
+
+## ADR-0014 — Commercial brokerage onboarding ≠ owner API keys (Accepted, Provisional)
+Owner Alpaca API keys do not authorize a commercial multi-user platform. Commercial onboarding uses Alpaca
+OAuth or Broker API (pending commercial/regulatory review), paper-first, live gated by §31. No real
+customer credentials collected pre-qualification.

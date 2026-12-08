@@ -182,3 +182,21 @@ def test_trading_unmapped_read_is_honest_unavailable(client):
 def test_trading_writes_disabled(client):
     r = client.post("/api/trading/sandbox-A1/orders", headers=_auth("user-A"), json={})
     assert r.status_code == 403 and r.json()["code"] == "write_disabled"
+
+
+# ---- M2.8 account-scoped telemetry authorization ----
+
+def test_telemetry_authorized_stream_labeled_and_scoped(client):
+    r = client.get("/api/trading/sandbox-A1/events", headers=_auth("user-A"))
+    assert r.status_code == 200
+    assert "text/event-stream" in r.headers.get("content-type", "")
+    assert '"test_data": true' in r.text          # fixture events explicitly labeled
+    assert '"account": "sandbox-A1"' in r.text     # unambiguous account ownership context
+
+
+def test_telemetry_cross_tenant_subscription_denied(client):
+    assert client.get("/api/trading/sandbox-B1/events", headers=_auth("user-A")).status_code == 403
+
+
+def test_telemetry_unauthenticated_denied(client):
+    assert client.get("/api/trading/sandbox-A1/events").status_code == 401

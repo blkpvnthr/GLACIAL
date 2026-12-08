@@ -14,7 +14,7 @@ from typing import Any, Optional
 
 from fastapi import Depends, FastAPI, Header, Path, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from .adapters.cengine import (
     CEngineReadOnlyAdapter,
@@ -219,6 +219,24 @@ def create_app(
     @app.get("/api/trading/{account}/runtime/status")
     async def t_status(account: str, ctx: tuple = Depends(current_tenant)) -> Any:
         return _adapter_read("runtime_status", ctx[0], account)
+
+    # M2.8 account-scoped telemetry (SSE). Every subscription is authenticated + tenant/account
+    # authorized; every event carries explicit account+tenant ownership; fixture events are
+    # labeled test_data so they can never be mistaken for operational telemetry.
+    @app.get("/api/trading/{account}/events")
+    async def t_events(account: str, ctx: tuple = Depends(current_tenant)) -> Any:
+        tenant_id, _ = ctx
+        _authorize_account(tenant_id, account)  # cross-tenant/unauthorized → 403 before streaming
+
+        async def gen():
+            import json
+            for seq in range(3):
+                evt = {"type": "telemetry", "account": account, "tenant_id": tenant_id, "seq": seq,
+                       "source": "glacial-backend", "test_data": True,
+                       "payload": {"kind": "runtime_health", "ok": True}}
+                yield f"data: {json.dumps(evt)}\n\n"
+
+        return StreamingResponse(gen(), media_type="text/event-stream")
 
     # Remaining read surfaces have no M2 backend yet → honest 'unavailable' (never fabricated).
     @app.get("/api/trading/{account}/{sub:path}")
