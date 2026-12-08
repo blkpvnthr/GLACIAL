@@ -155,4 +155,80 @@ def create_app(
     async def cancel_order(account: str, order_id: str, ctx: tuple = Depends(require_tenant)) -> Any:
         raise WriteDisabled("order cancellation is disabled in the M1 foundation (read-only)")
 
+    # ─────────── M2.2 convergence: tenant-scoped /api/trading surface ───────────
+    # The browser talks ONLY to this authenticated backend (never the gateway directly).
+    # Tenant is resolved from X-Tenant-Id (validated against membership) or the sole tenant.
+    def current_tenant(
+        x_tenant_id: Optional[str] = Header(default=None),
+        principal: Principal = Depends(current_principal),
+    ) -> tuple[str, Principal]:
+        if x_tenant_id:
+            if not principal.may_access_tenant(x_tenant_id):
+                raise CrossTenantDenied(f"not a member of tenant {x_tenant_id!r}")
+            return x_tenant_id, principal
+        if len(principal.memberships) == 1:
+            return principal.memberships[0].tenant_id, principal
+        raise Forbidden("ambiguous tenant; supply X-Tenant-Id")
+
+    def _unavailable(account: str, detail: str) -> dict:
+        return {"account": account, "state": "unavailable", "as_of_ns": None,
+                "source": "glacial-backend", "detail": detail, "data": None}
+
+    def _authorize_account(tenant_id: str, account: str) -> None:
+        allowed = repo.accounts_for_tenant(tenant_id) if repo else []
+        if account not in allowed:
+            raise CrossTenantDenied(f"account {account!r} is not owned by this tenant")
+
+    @app.get("/api/trading/accounts")
+    async def trading_accounts(ctx: tuple = Depends(current_tenant)) -> dict[str, Any]:
+        tenant_id, _ = ctx
+        accounts = []
+        for a in (repo.accounts_for_tenant(tenant_id) if repo else []):
+            running = False
+            try:
+                env = adapter.runtime_status(tenant_id, a) if adapter else {}
+                running = bool((env.get("data") or {}).get("running")) if isinstance(env, dict) else False
+            except Exception:  # noqa: BLE001
+                running = False
+            accounts.append({"account": a, "environment": "paper", "configured": True,
+                             "engine_running": running, "broker_connected": running,
+                             "masked_account_number": None, "label": f"{a} · PAPER"})
+        return {"accounts": accounts}
+
+    def _adapter_read(method: str, tenant_id: str, account: str) -> Any:
+        _authorize_account(tenant_id, account)
+        if adapter is None:
+            return _unavailable(account, "trading backend not configured")
+        try:
+            return getattr(adapter, method)(tenant_id, account)
+        except Exception as exc:  # noqa: BLE001 — honest unavailable, never fabricated
+            return _unavailable(account, f"upstream unavailable: {type(exc).__name__}")
+
+    @app.get("/api/trading/{account}/portfolio")
+    async def t_portfolio(account: str, ctx: tuple = Depends(current_tenant)) -> Any:
+        return _adapter_read("portfolio", ctx[0], account)
+
+    @app.get("/api/trading/{account}/positions")
+    async def t_positions(account: str, ctx: tuple = Depends(current_tenant)) -> Any:
+        return _adapter_read("positions", ctx[0], account)
+
+    @app.get("/api/trading/{account}/orders")
+    async def t_orders(account: str, ctx: tuple = Depends(current_tenant)) -> Any:
+        return _adapter_read("orders", ctx[0], account)
+
+    @app.get("/api/trading/{account}/runtime/status")
+    async def t_status(account: str, ctx: tuple = Depends(current_tenant)) -> Any:
+        return _adapter_read("runtime_status", ctx[0], account)
+
+    # Remaining read surfaces have no M2 backend yet → honest 'unavailable' (never fabricated).
+    @app.get("/api/trading/{account}/{sub:path}")
+    async def t_other(account: str, sub: str, ctx: tuple = Depends(current_tenant)) -> Any:
+        _authorize_account(ctx[0], account)
+        return _unavailable(account, f"'{sub}' not available in the M2 read-only foundation")
+
+    # Writes: disabled everywhere in M2 (read-only).
+    @app.post("/api/trading/{account}/{sub:path}")
+    async def t_write(account: str, sub: str, ctx: tuple = Depends(current_tenant)) -> Any:
+        raise WriteDisabled("all trading writes are disabled in M2 (read-only)")
+
     return app

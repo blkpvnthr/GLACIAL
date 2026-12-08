@@ -19,9 +19,13 @@ import type {
   OrderPreviewResponse, OrderRow, OrderSubmitResponse, PerfHistory, Portfolio,
   PositionRow, Watchlist,
 } from './types'
+import { useTradingUi } from '../store'
 
-const BASE = (import.meta.env.VITE_TRADING_API_BASE ?? '/trading-api') as string
-const API = `${BASE.replace(/\/$/, '')}/api/trading`
+// M2.2 convergence: the browser talks ONLY to the authenticated GLACIAL backend — never the
+// C-Engine gateway directly. The backend verifies the Supabase JWT, resolves the tenant, and
+// mediates every account-scoped read through its tenant-authorized C-Engine adapter.
+const BASE = (import.meta.env.VITE_GLACIAL_API_BASE ?? '/api') as string
+const API = `${BASE.replace(/\/$/, '')}/trading`
 
 export class TradingApiError extends Error {
   status: number
@@ -35,14 +39,17 @@ export class TradingApiError extends Error {
 }
 
 async function authHeader(): Promise<Record<string, string>> {
-  if (!isSupabaseConfigured || !supabase) return {}
+  const headers: Record<string, string> = {}
+  // Authorized tenant context (validated server-side against the user's memberships).
+  const tenantId = useTradingUi.getState().tenantId
+  if (tenantId) headers['X-Tenant-Id'] = tenantId
+  if (!isSupabaseConfigured || !supabase) return headers
   try {
     const { data } = await supabase.auth.getSession()
     const token = data.session?.access_token
-    return token ? { Authorization: `Bearer ${token}` } : {}
-  } catch {
-    return {}
-  }
+    if (token) headers['Authorization'] = `Bearer ${token}`
+  } catch { /* no session → unauthenticated request */ }
+  return headers
 }
 
 async function request<T>(path: string, init?: RequestInit, signal?: AbortSignal): Promise<T> {
@@ -56,7 +63,7 @@ async function request<T>(path: string, init?: RequestInit, signal?: AbortSignal
     })
   } catch (err) {
     if ((err as Error)?.name === 'AbortError') throw err
-    throw new TradingApiError(0, 'no_service', 'The C-Engine gateway is unreachable.')
+    throw new TradingApiError(0, 'no_service', 'The GLACIAL backend is unreachable.')
   }
   if (response.status === 204) return undefined as T
   if (!response.ok) {

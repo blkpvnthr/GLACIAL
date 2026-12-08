@@ -139,3 +139,46 @@ def test_order_cancel_disabled(client):
     r = client.post("/api/tenants/tenant-A/accounts/sandbox-A1/orders/o1/cancel", headers=_auth("user-A"))
     assert r.status_code == 403
     assert r.json()["code"] == "write_disabled"
+
+
+# ---- M2.2 converged /api/trading surface (browser → authenticated backend) ----
+
+def test_trading_accounts_sole_tenant(client):
+    r = client.get("/api/trading/accounts", headers=_auth("user-A"))
+    assert r.status_code == 200
+    assert r.json()["accounts"][0]["account"] == "sandbox-A1"
+
+
+def test_trading_accounts_requires_auth(client):
+    assert client.get("/api/trading/accounts").status_code == 401
+
+
+def test_trading_portfolio_backend_mediated(client):
+    r = client.get("/api/trading/sandbox-A1/portfolio", headers=_auth("user-A"))
+    assert r.status_code == 200
+    assert r.json()["data"]["equity"] == 1000.0  # served via backend adapter, not the gateway
+
+
+def test_trading_cross_tenant_account_denied(client):
+    r = client.get("/api/trading/sandbox-B1/portfolio", headers=_auth("user-A"))
+    assert r.status_code == 403 and r.json()["code"] == "cross_tenant_denied"
+
+
+def test_trading_owner_account_denied(client):
+    assert client.get("/api/trading/account01/portfolio", headers=_auth("user-A")).status_code == 403
+
+
+def test_trading_cross_tenant_via_header_denied(client):
+    # user-B explicitly targets tenant-A via the tenant header → denied (membership checked).
+    r = client.get("/api/trading/accounts", headers={**_auth("user-B"), "X-Tenant-Id": "tenant-A"})
+    assert r.status_code == 403 and r.json()["code"] == "cross_tenant_denied"
+
+
+def test_trading_unmapped_read_is_honest_unavailable(client):
+    r = client.get("/api/trading/sandbox-A1/feeds", headers=_auth("user-A"))
+    assert r.status_code == 200 and r.json()["state"] == "unavailable"  # not fabricated
+
+
+def test_trading_writes_disabled(client):
+    r = client.post("/api/trading/sandbox-A1/orders", headers=_auth("user-A"), json={})
+    assert r.status_code == 403 and r.json()["code"] == "write_disabled"

@@ -51,7 +51,7 @@ function AccountSelector({ accounts }: { accounts: AccountInfo[] }) {
   const { account, setAccount } = useTradingUi()
   return (
     <select className="cengine-select" style={{ width: 'auto', minWidth: 160 }} value={account}
-      onChange={(e) => setAccount(e.target.value as 'account01' | 'account02')}
+      onChange={(e) => setAccount(e.target.value)}
       aria-label="Active trading account">
       {(accounts.length ? accounts : [{ account, label: account, environment: 'paper' } as AccountInfo]).map((a) => (
         <option key={a.account} value={a.account}>{a.label}</option>
@@ -77,11 +77,18 @@ function pageTitle(pathname: string): string {
 }
 
 export default function GlacialLayout() {
-  const { sidebarCollapsed, toggleSidebar, account } = useTradingUi()
+  const { sidebarCollapsed, toggleSidebar, account, setAccount } = useTradingUi()
   const { pathname } = useLocation()
   const accountsRes = usePolling((s) => tradingApi.accounts(s), [], 15000)
   const accounts = accountsRes.data?.accounts ?? []
   const current = accounts.find((a) => a.account === account)
+
+  // Auto-select the first authorized account once the tenant's accounts load.
+  useEffect(() => {
+    if (accounts.length && !accounts.some((a) => a.account === account)) {
+      setAccount(accounts[0].account)
+    }
+  }, [accounts, account, setAccount])
 
   useEffect(() => {
     document.body.style.background = '#edf1f7'
