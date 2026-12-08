@@ -12,5 +12,5 @@
 | R8 | Supabase own-project not provisioned | Med | Blocked (external) | Owner must provision GLACIAL's project; schema/auth locally verified against stub/local PG |
 | R9 | STRIX scientific domain + event plane unwired | Med | Open | STRIX_DOMAIN_EXPANSION roadmap; Observatory gated until real events exist |
 | R10 | `.remember` daemon auto-advances canonical branches | Low | Managed | Pin tags/commits in COORDINATION_MANIFEST; never pin branch HEADs |
-| R11 | Logo asset not supplied | Low | Open | Typographic placeholder; reserved `public/glacial-logo.svg`; no replacement emblem generated |
+| R11 | Logo asset not supplied | Low | **Closed (2026-12-08)** | Owner supplied the official iceberg wordmark; integrated as `public/glacial-logo.png` (lockup) + `public/glacial-mark.png` (emblem) + favicons; placeholder + mis-supplied IP-pyramid removed |
 | R12 | Decorative Observatories presenting fake data | Med | Mitigated | Observatories gated to explicit NOT-YET-AVAILABLE; no fabricated telemetry/verdicts |

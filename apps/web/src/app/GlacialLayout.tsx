@@ -110,13 +110,17 @@ export default function GlacialLayout() {
     <div className="cengine">
       <div className="cengine-shell">
         <aside className={`cengine-side ${collapsed ? 'cengine-side--collapsed' : ''}`} aria-label="GLACIAL navigation">
-          {/* Brand — typographic wordmark. The approved iceberg logo asset is pending (not supplied); reserved at public/glacial-logo.svg. */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '16px 16px', borderBottom: '1px solid var(--divider)' }}>
-            <span aria-hidden style={{ width: 22, height: 22, flex: '0 0 22px', borderRadius: 3, background: 'linear-gradient(135deg, var(--accent), #0b7c8c)', display: 'inline-block' }} />
-            {!collapsed && (
-              <div style={{ lineHeight: 1.05 }}>
-                <div style={{ fontWeight: 700, fontSize: 15, letterSpacing: '0.04em', color: 'var(--text-primary)' }}>GLACIAL</div>
-                <div style={{ fontSize: 8, letterSpacing: '0.24em', color: 'var(--text-muted)' }}>FINANCIAL INTELLIGENCE</div>
+          {/* Brand — official GLACIAL lockup supplied by the owner. public/glacial-logo.png = full
+              iceberg+wordmark; public/glacial-mark.png = iceberg emblem for the collapsed rail + favicon. */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '16px 16px', borderBottom: '1px solid var(--divider)', justifyContent: collapsed ? 'center' : 'flex-start' }}>
+            {collapsed ? (
+              <img src="/glacial-mark.png" alt="GLACIAL" width={26} height={26}
+                   style={{ display: 'block', flex: '0 0 26px', objectFit: 'contain' }} />
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <img src="/glacial-logo.png" alt="GLACIAL" height={30}
+                     style={{ display: 'block', height: 30, width: 'auto', maxWidth: '100%' }} />
+                <div style={{ fontSize: 8, letterSpacing: '0.24em', color: 'var(--text-muted)', paddingLeft: 2 }}>FINANCIAL INTELLIGENCE</div>
               </div>
             )}
           </div>

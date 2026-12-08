@@ -23,7 +23,13 @@ already implements the light-grey + turquoise palette and metric-card border sem
 +/- signs + accessible text accompany color.
 
 ## Logo
-The approved iceberg wordmark asset was **not supplied** (the `glacial-ip*.png` in Downloads is
-an IP-strategy pyramid, retained as a brand asset at `apps/web/public/glacial-ip-pyramid.png`).
-A typographic wordmark placeholder is used; `apps/web/public/glacial-logo.svg` is reserved for the
-real asset. No replacement emblem was generated (per directive).
+The official GLACIAL iceberg wordmark was **supplied by the owner (2026-12-08)** and is integrated:
+- `apps/web/public/glacial-logo.png` — full horizontal lockup (faceted cyan iceberg + reflection +
+  "GLACIAL" in slate `#203746`), 2000×667 RGBA, transparent background. Used in the expanded sidebar
+  brand at 30px height; reads cleanly on the light `#EEF0F4` surface.
+- `apps/web/public/glacial-mark.png` — iceberg emblem only (600×600, cropped from the lockup), used in
+  the collapsed sidebar rail. `favicon-16/32.png` + `apple-touch-icon.png` (180) are downscales of the
+  emblem; wired in `index.html`.
+
+The earlier typographic placeholder and the mis-supplied IP-pyramid image were removed. The emblem was
+cropped from the owner's supplied asset — no replacement emblem was invented.

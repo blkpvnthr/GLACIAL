@@ -29,7 +29,7 @@ States: **LV**=locally verified · **PV**=partially verified · **PI**=partially
 | M2-AC21 | FE lint/typecheck/tests/build pass | **PV** | `tsc --noEmit` + `vite build` green; oxlint + vitest **CNE** (no FE unit tests yet) |
 | M2-AC22 | Backend + DB integration tests pass | **LV** | 40 backend tests; DB RLS logic verified |
 | M2-AC23 | Existing C-Engine regression suite passes | **BA / not run** | C-Engine not modified this session; regression would run in a C-Engine worktree when the registry refactor is implemented |
-| M2-AC24 | Approved branding integrated | **PI** | iceberg logo asset not supplied; wordmark placeholder |
+| M2-AC24 | Approved branding integrated | **LV** | owner supplied the official iceberg wordmark (2026-12-08); `public/glacial-logo.png` (full lockup) in the expanded sidebar, `public/glacial-mark.png` (iceberg emblem) in the collapsed rail + favicons (16/32/180); typographic placeholder removed; `tsc`+`vite build` green, assets serve 200 |
 | M2-AC25 | STRIX/ATLAS gates preserved | **LV** | routes gated; engines not activated |
 | M2-AC26 | Docs + ADRs complete | **LV** | `docs/` M2 set + ADRs |
 | M2-AC27 | Production services unchanged | **LV** | OCI `cengine-oci-deploy-v2.1`, engines unchanged (account01 active, etc.) |
@@ -42,5 +42,5 @@ credential-reference protection, account-scoped telemetry authorization, and str
 isolation — all tested (40 backend + 7 registry + build). **Not operationally complete:** real-IdP
 auth + real RLS (Docker/provisioning blocked), the C-Engine runtime-registry refactor + lease
 generalization + regression (DESIGN-only this session — a deliberate scope choice to avoid a risky,
-budget-heavy global C-Engine change), the iceberg logo (owner-supplied), and hosted CI/deploy. These
-are tracked, not hidden.
+budget-heavy global C-Engine change), and hosted CI/deploy. The iceberg logo was **supplied by the
+owner on 2026-12-08 and is now integrated** (AC24 → LV). These are tracked, not hidden.

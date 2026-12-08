@@ -8,7 +8,7 @@ Status vocabulary: **LV**=LOCALLY_VERIFIED · **IV**=INTEGRATION_VERIFIED · **O
 |---|---|---|---|
 | M1-AC01 | Independent GLACIAL repository exists | **LV** | `git` repo at `/Users/blkpvnthr/GLACIAL` (local; not pushed per §10) |
 | M1-AC02 | Trading dashboard extracted | **LV** | `apps/web/src/features/trading` (26 files) from `blkos-trading-dash@223a1393` |
-| M1-AC03 | Approved GLACIAL branding | **LV (partial)** | GLACIAL wordmark in `GlacialLayout.tsx`; **iceberg logo asset PENDING — not supplied** (reserved `public/glacial-logo.svg`) |
+| M1-AC03 | Approved GLACIAL branding | **LV** | official iceberg wordmark supplied by owner (2026-12-08) + integrated: `public/glacial-logo.png` lockup in `GlacialLayout.tsx` (expanded), `public/glacial-mark.png` emblem (collapsed) + favicons |
 | M1-AC04 | No unresolved BLKPVNTHR.OS runtime deps | **LV** | only `@/lib/supabase/client` (copied); grep clean; build has no host imports |
 | M1-AC05 | Frontend lint + type check pass | **LV** | `tsc --noEmit` green (oxlint config present; not executed locally) |
 | M1-AC06 | Frontend production build passes | **LV** | `vite build` — 2893 modules, dist emitted |
