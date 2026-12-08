@@ -1,0 +1,329 @@
+/*
+ * GLACIAL auth — the "front door" design system. Scoped to `.glacial-auth` so it
+ * never collides with the trading surface (`.cengine`) or the global baseline.
+ *
+ * Directive §5: light heather-grey page, a WHITE centered card, turquoise accents,
+ * dark-slate type, consistent with the GLACIAL system. Signature: the card wears a
+ * thin turquoise "tip" edge over a quiet field of glacial depth-strata — the small
+ * visible crown of an iceberg above a vast unseen mass, which is what GLACIAL is:
+ * a disciplined surface over deep engines.
+ */
+
+.glacial-auth {
+  /* palette — reuses the GLACIAL global tokens, specialized for white cards */
+  --ga-accent: #03e3fc;
+  --ga-accent-ink: #0b7c8c;   /* readable turquoise for text/links on white */
+  --ga-accent-deep: #05222a;  /* ink on an accent-filled button */
+  --ga-bg-top: #eef2f7;
+  --ga-bg-bottom: #dde4ed;
+  --ga-card: #ffffff;
+  --ga-border: #dbe1ea;
+  --ga-border-strong: #c3cad5;
+  --ga-ink: #203746;          /* slate headings */
+  --ga-text: #30343b;
+  --ga-text-2: #5b6470;
+  --ga-muted: #8a929e;
+  --ga-danger: #c21d12;
+  --ga-ok: #15803d;
+
+  --ga-radius: 12px;
+  --ga-font: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  box-sizing: border-box;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 40px 20px;
+  font-family: var(--ga-font);
+  color: var(--ga-text);
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+  background-color: var(--ga-bg-top);
+  background-image:
+    radial-gradient(130% 70% at 50% -12%, rgba(3, 227, 252, 0.11), rgba(3, 227, 252, 0) 56%),
+    repeating-linear-gradient(180deg, rgba(32, 55, 70, 0.016) 0 1px, transparent 1px 68px),
+    linear-gradient(180deg, var(--ga-bg-top), var(--ga-bg-bottom));
+}
+
+.glacial-auth *,
+.glacial-auth *::before,
+.glacial-auth *::after { box-sizing: border-box; }
+
+/* ---- card ---- */
+.ga-card {
+  position: relative;
+  width: 100%;
+  max-width: 424px;
+  background: var(--ga-card);
+  border: 1px solid var(--ga-border);
+  border-radius: var(--ga-radius);
+  box-shadow:
+    0 1px 2px rgba(32, 55, 70, 0.04),
+    0 22px 48px -28px rgba(32, 55, 70, 0.30);
+  overflow: hidden;
+}
+/* the turquoise "tip" edge — the signature glint of light on the iceberg crown */
+.ga-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--ga-accent), transparent);
+}
+.ga-card__inner { padding: 30px 30px 26px; }
+@media (max-width: 440px) { .ga-card__inner { padding: 24px 20px 22px; } }
+
+/* ---- brand + heading ---- */
+.ga-brand { display: flex; justify-content: center; padding-top: 2px; }
+.ga-brand img { height: 30px; width: auto; max-width: 100%; display: block; }
+.ga-eyebrow {
+  margin-top: 16px;
+  text-align: center;
+  font-size: 9px;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: var(--ga-muted);
+}
+.ga-head { text-align: center; margin-top: 6px; }
+.ga-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ga-ink);
+}
+.ga-sub { margin: 8px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--ga-text-2); }
+
+/* ---- form ---- */
+.ga-form { display: flex; flex-direction: column; gap: 15px; margin-top: 24px; }
+.ga-field { display: flex; flex-direction: column; gap: 6px; }
+.ga-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ga-muted);
+}
+.ga-input {
+  font-family: var(--ga-font);
+  font-size: 13px;
+  width: 100%;
+  padding: 11px 12px;
+  color: var(--ga-text);
+  background: #fff;
+  border: 1px solid var(--ga-border-strong);
+  border-radius: 8px;
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+.ga-input::placeholder { color: #aeb5bf; }
+.ga-input:focus {
+  outline: none;
+  border-color: var(--ga-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ga-accent) 28%, transparent);
+}
+.ga-input:disabled { background: #f4f6f9; color: var(--ga-muted); cursor: not-allowed; }
+.ga-input--invalid { border-color: var(--ga-danger); }
+.ga-input--invalid:focus {
+  border-color: var(--ga-danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ga-danger) 22%, transparent);
+}
+
+/* password field + visibility toggle */
+.ga-pw { position: relative; display: flex; }
+.ga-pw .ga-input { padding-right: 44px; }
+.ga-pw__toggle {
+  position: absolute;
+  right: 4px;
+  top: 0;
+  bottom: 0;
+  width: 40px;
+  display: grid;
+  place-items: center;
+  color: var(--ga-muted);
+  background: none;
+  border: none;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.ga-pw__toggle:hover { color: var(--ga-text); }
+.ga-pw__toggle:focus-visible { outline: 2px solid var(--ga-accent); outline-offset: -2px; }
+
+/* password policy hints */
+.ga-hints { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
+.ga-hint { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--ga-muted); }
+.ga-hint__dot {
+  width: 5px; height: 5px; border-radius: 50%;
+  background: currentColor; flex: 0 0 5px;
+}
+.ga-hint--ok { color: var(--ga-ok); }
+
+/* ---- buttons ---- */
+.ga-btn {
+  font-family: var(--ga-font);
+  font-size: 13px;
+  font-weight: 600;
+  width: 100%;
+  padding: 11px 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, opacity 0.12s;
+}
+.ga-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.ga-btn:focus-visible { outline: 2px solid var(--ga-accent); outline-offset: 2px; }
+.ga-btn--primary { background: var(--ga-accent); color: var(--ga-accent-deep); border-color: var(--ga-accent); }
+.ga-btn--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--ga-accent) 86%, #000); }
+.ga-btn--oauth { background: #fff; color: var(--ga-ink); border-color: var(--ga-border-strong); }
+.ga-btn--oauth:hover:not(:disabled) { background: #f6f8fb; border-color: var(--ga-accent); }
+.ga-btn--danger { background: #fff; color: var(--ga-danger); border-color: #e7b7b2; }
+.ga-btn--danger:hover:not(:disabled) { background: #fdf1f0; }
+.ga-btn svg { flex: 0 0 auto; }
+
+.ga-oauth { display: flex; flex-direction: column; gap: 10px; }
+
+/* ---- divider ---- */
+.ga-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 0;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ga-muted);
+}
+.ga-or::before, .ga-or::after { content: ''; flex: 1; height: 1px; background: var(--ga-border); }
+
+/* ---- links / rows / footer ---- */
+.ga-link { color: var(--ga-accent-ink); font-weight: 600; text-decoration: none; }
+.ga-link:hover { text-decoration: underline; }
+.ga-link:focus-visible { outline: 2px solid var(--ga-accent); outline-offset: 2px; border-radius: 2px; }
+.ga-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  margin-top: 4px;
+}
+.ga-foot { margin-top: 22px; text-align: center; font-size: 12px; color: var(--ga-text-2); }
+.ga-fine {
+  margin-top: 20px;
+  font-size: 10.5px;
+  line-height: 1.6;
+  text-align: center;
+  color: var(--ga-muted);
+}
+.ga-fine a { color: var(--ga-accent-ink); text-decoration: none; }
+.ga-fine a:hover { text-decoration: underline; }
+
+/* ---- alerts ---- */
+.ga-alert {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  border: 1px solid;
+  border-radius: 8px;
+}
+.ga-alert svg { flex: 0 0 16px; margin-top: 1px; }
+.ga-alert--error { background: #fdecec; border-color: #f3c9c6; color: #8c1a12; }
+.ga-alert--ok { background: #e9f6ee; border-color: #bfe3cc; color: #14532d; }
+.ga-alert--info { background: #eaf7fa; border-color: #b9e4ec; color: #0b5563; }
+
+/* ---- spinner ---- */
+.ga-spin {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--ga-accent) 28%, transparent);
+  border-top-color: var(--ga-accent);
+  animation: ga-spin 0.7s linear infinite;
+}
+.ga-spin--lg { width: 30px; height: 30px; border-width: 3px; }
+@keyframes ga-spin { to { transform: rotate(360deg); } }
+.ga-center { display: grid; place-items: center; gap: 16px; text-align: center; padding: 14px 0; }
+.ga-center p { margin: 0; font-size: 12.5px; color: var(--ga-text-2); }
+@media (prefers-reduced-motion: reduce) { .ga-spin { animation-duration: 2.4s; } }
+
+/* ---- MFA ---- */
+.ga-qr {
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  background: #fff;
+  border: 1px solid var(--ga-border);
+  border-radius: 10px;
+}
+.ga-qr img { width: 180px; height: 180px; display: block; }
+.ga-secret {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 9px 11px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  word-break: break-all;
+  color: var(--ga-text);
+  background: #f4f6f9;
+  border: 1px solid var(--ga-border);
+  border-radius: 8px;
+}
+.ga-secret button {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--ga-font);
+  font-size: 10.5px;
+  color: var(--ga-accent-ink);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.ga-otp {
+  font-family: var(--ga-font);
+  font-size: 22px;
+  letter-spacing: 0.5em;
+  text-align: center;
+  width: 100%;
+  padding: 13px 12px 13px 24px;
+  color: var(--ga-ink);
+  background: #fff;
+  border: 1px solid var(--ga-border-strong);
+  border-radius: 8px;
+}
+.ga-otp:focus {
+  outline: none;
+  border-color: var(--ga-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ga-accent) 28%, transparent);
+}
+
+/* ---- step list (used on enroll) ---- */
+.ga-steps { display: flex; flex-direction: column; gap: 14px; margin-top: 22px; }
+.ga-step { display: flex; gap: 12px; }
+.ga-step__n {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ga-accent-ink);
+  background: color-mix(in srgb, var(--ga-accent) 14%, #fff);
+  border: 1px solid color-mix(in srgb, var(--ga-accent) 45%, var(--ga-border));
+  border-radius: 50%;
+}
+.ga-step__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.ga-step__title { font-size: 12.5px; font-weight: 600; color: var(--ga-ink); }
+.ga-step__hint { font-size: 11.5px; line-height: 1.5; color: var(--ga-text-2); }

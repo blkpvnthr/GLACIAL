@@ -3,6 +3,7 @@ import { lazy, Suspense } from 'react'
 import { createBrowserRouter, Navigate } from 'react-router-dom'
 import GlacialLayout from './GlacialLayout'
 import { GatedPage } from './GatedPage'
+import { RequireAuth } from './auth/RequireAuth'
 
 const OverviewPage = lazy(() => import('../features/trading/pages/OverviewPage'))
 const PositionsPage = lazy(() => import('../features/trading/pages/PositionsPage'))
@@ -12,14 +13,56 @@ const StrategiesPage = lazy(() => import('../features/trading/pages/StrategiesPa
 const RiskPage = lazy(() => import('../features/trading/pages/RiskPage'))
 const MarketDataPage = lazy(() => import('../features/trading/pages/MarketDataPage'))
 
+// Auth "front door" — public and step-up flows (own full-screen branded layout).
+const LoginPage = lazy(() => import('../features/auth/pages/LoginPage'))
+const RegisterPage = lazy(() => import('../features/auth/pages/RegisterPage'))
+const VerifyEmailPage = lazy(() => import('../features/auth/pages/VerifyEmailPage'))
+const ForgotPasswordPage = lazy(() => import('../features/auth/pages/ForgotPasswordPage'))
+const ResetPasswordPage = lazy(() => import('../features/auth/pages/ResetPasswordPage'))
+const AuthCallbackPage = lazy(() => import('../features/auth/pages/AuthCallbackPage'))
+const MfaEnrollPage = lazy(() => import('../features/auth/pages/MfaEnrollPage'))
+const MfaChallengePage = lazy(() => import('../features/auth/pages/MfaChallengePage'))
+const LegalPage = lazy(() => import('../features/auth/pages/LegalPage'))
+const AccountSecurityPage = lazy(() => import('../features/settings/pages/AccountSecurityPage'))
+
 function page(node: React.ReactNode) {
   return <Suspense fallback={<div style={{ padding: 24, color: 'var(--text-muted)' }}>loading…</div>}>{node}</Suspense>
 }
 
+// Full-screen fallback for auth routes so the chunk-load flash fills the viewport.
+const authFallback = (
+  <div style={{
+    minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#eef2f7',
+    color: '#203746', fontFamily: "'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace", fontSize: 13,
+  }}>loading…</div>
+)
+function authPage(node: React.ReactNode) {
+  return <Suspense fallback={authFallback}>{node}</Suspense>
+}
+
 export const router = createBrowserRouter([
+  // ---- Public auth routes (no app shell, no session required) ----
+  { path: '/login', element: authPage(<LoginPage />) },
+  { path: '/register', element: authPage(<RegisterPage />) },
+  { path: '/verify-email', element: authPage(<VerifyEmailPage />) },
+  { path: '/forgot-password', element: authPage(<ForgotPasswordPage />) },
+  { path: '/reset-password', element: authPage(<ResetPasswordPage />) },
+  { path: '/auth/callback', element: authPage(<AuthCallbackPage />) },
+  { path: '/legal/terms', element: authPage(<LegalPage kind="terms" />) },
+  { path: '/legal/privacy', element: authPage(<LegalPage kind="privacy" />) },
+
+  // ---- Protected full-screen auth flows (session required, no app shell) ----
+  { path: '/mfa-enroll', element: <RequireAuth>{authPage(<MfaEnrollPage />)}</RequireAuth> },
+  { path: '/mfa-challenge', element: <RequireAuth>{authPage(<MfaChallengePage />)}</RequireAuth> },
+
+  // ---- Protected application shell — every route below requires a session ----
   {
     path: '/',
-    element: <GlacialLayout />,
+    element: (
+      <RequireAuth>
+        <GlacialLayout />
+      </RequireAuth>
+    ),
     children: [
       { index: true, element: <Navigate to="/overview" replace /> },
       // Trading — operational (read-only against the C-Engine gateway via the backend).
@@ -42,6 +85,8 @@ export const router = createBrowserRouter([
       { path: 'integrations', element: <GatedPage title="Integrations" track="A — Commercial product" milestone="M2+" summary="Brokerage and data integrations (per-tenant, encrypted, server-side). Requires the tenant-aware account architecture." /> },
       { path: 'subscription', element: <GatedPage title="Subscription" track="Commercial production" milestone="P1" summary="Plans, entitlements, and billing. Entitlements are enforced server-side; payment never bypasses deployment safeguards." /> },
       { path: 'settings', element: <GatedPage title="Settings" track="A — Commercial product" milestone="M1+" summary="Account, tenant, and preference settings. The tenant & preference foundation lands in M1; the settings surface is built on top in a later milestone." /> },
+      // Account security — real, operational auth controls (M0).
+      { path: 'settings/security', element: page(<AccountSecurityPage />) },
       { path: '*', element: <Navigate to="/overview" replace /> },
     ],
   },
