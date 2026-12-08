@@ -1,6 +1,8 @@
 # GLACIAL M1 — Acceptance Ledger
 
-Status vocabulary: **LV**=LOCALLY_VERIFIED · **IV**=INTEGRATION_VERIFIED · **OV**=OPERATIONALLY_VERIFIED · **BXP**=BLOCKED_EXTERNAL_PROVISIONING · **BA**=BLOCKED_AUTHORIZATION · **NI**=NOT_IMPLEMENTED · **F**=FAILED.
+Status vocabulary: **LV**=LOCALLY_VERIFIED · **IV**=INTEGRATION_VERIFIED · **OV**=OPERATIONALLY_VERIFIED · **PI**=PARTIALLY_IMPLEMENTED · **PV**=PARTIALLY_VERIFIED · **CNE**=CONFIGURED_NOT_EXECUTED · **BXP**=BLOCKED_EXTERNAL_PROVISIONING · **BA**=BLOCKED_AUTHORIZATION · **NI**=NOT_IMPLEMENTED · **F**=FAILED.
+
+> **Corrected post-M1 (see `M1_ACCEPTANCE_RECONCILIATION.md`):** AC03→PI, AC05→PV(oxlint CNE), AC08/09/10/11→PV (stub/minted-token auth, not real IdP), AC12→PV (fixtures), AC13→PI (browser still used `/trading-api`, not the authenticated backend), AC18→PV (UI gating; backend enforcement clarified), AC20→CNE. The table below is the original M1 self-assessment, superseded by the corrections above. M2 upgrades the PV items to real-auth verification.
 
 | ID | Requirement | Status | Evidence |
 |---|---|---|---|
