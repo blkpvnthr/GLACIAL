@@ -17,6 +17,7 @@ export function PlaybackControls() {
   const layerIndex = useObservatory((s) => s.layerIndex)
   const playing = useObservatory((s) => s.playing)
   const speed = useObservatory((s) => s.speed)
+  const mode = useObservatory((s) => s.mode)
   const setLayerIndex = useObservatory((s) => s.setLayerIndex)
   const stepLayer = useObservatory((s) => s.stepLayer)
   const setPlaying = useObservatory((s) => s.setPlaying)
@@ -45,9 +46,13 @@ export function PlaybackControls() {
     setPlaying(!playing)
   }
 
+  const playbackLabel = mode === 'live_execution'
+    ? 'LIVE (NO PLAYBACK)'
+    : mode === 'historical_replay' ? 'HISTORICAL REPLAY' : 'RECORDED PLAYBACK'
+
   return (
     <div className="obs-playback">
-      <Pill tone="accent">RECORDED PLAYBACK</Pill>
+      <Pill tone={mode === 'live_execution' ? 'ok' : 'accent'}>{playbackLabel}</Pill>
       <button className="cengine-btn" onClick={onPlay} disabled={disabled} aria-label={playing ? 'Pause' : 'Play'}
         style={{ padding: '6px 8px' }}>
         {playing ? <Pause size={15} /> : <Play size={15} />}

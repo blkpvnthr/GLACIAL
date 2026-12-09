@@ -2,6 +2,10 @@
  * Optimization convergence. Plots `result.optimization.trajectory` {iter, objective} when the
  * workload produced one (QAOA/VQE etc.); otherwise states plainly that there is none — it never
  * invents a curve for circuit workloads that do not optimize.
+ *
+ * During a LIVE run the recorded result is not yet available, so an optional `liveTrajectory`
+ * (genuine `trajectory` events relayed from ATLAS, accumulated by useObservatoryStream) is plotted
+ * instead and labelled LIVE. These are real relayed points — never fabricated.
  */
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { RunResult } from '../api/types'
@@ -19,11 +23,19 @@ function ChartTooltip({ active, payload }: any) {
   )
 }
 
-export function ConvergencePanel({ result }: { result: RunResult | null }) {
+export function ConvergencePanel(
+  { result, liveTrajectory }: {
+    result: RunResult | null
+    liveTrajectory?: { iter: number; objective: number }[]
+  },
+) {
   const opt = result?.optimization ?? null
-  const trajectory = opt?.trajectory ?? []
+  const live = !!liveTrajectory && liveTrajectory.length > 0
+  const trajectory = live ? liveTrajectory : (opt?.trajectory ?? [])
 
-  const right = opt?.convergence ? <Pill tone="accent">{opt.convergence}</Pill> : undefined
+  const right = live
+    ? <Pill tone="ok">LIVE</Pill>
+    : (opt?.convergence ? <Pill tone="accent">{opt.convergence}</Pill> : undefined)
 
   return (
     <Card title="Convergence" right={right}>
@@ -33,7 +45,7 @@ export function ConvergencePanel({ result }: { result: RunResult | null }) {
         </div>
       ) : (
         <>
-          {opt?.objective_value != null && (
+          {!live && opt?.objective_value != null && (
             <div style={{ fontSize: 10.5, color: 'var(--text-secondary)', marginBottom: 6 }}>
               objective = <span className="num">{opt.objective_value.toFixed(6)}</span>
               {opt.optimality_gap != null && <> · gap <span className="num">{opt.optimality_gap.toFixed(4)}</span></>}

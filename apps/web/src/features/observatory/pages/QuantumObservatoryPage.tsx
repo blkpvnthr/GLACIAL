@@ -5,15 +5,25 @@
  * and history below.
  *
  * Data discipline: computation stays in ATLAS and is consumed only through the versioned contract.
- * On submit we POST, then poll `getRun` until terminal, then load the record into the store and
- * drive the Q-sphere from the current layer. Playback is purely client-side. Bundled sample runs
- * are GENUINE captured ATLAS records, always labelled as recorded fixtures — never fabricated.
+ * Three explicit modes (badge in the UI):
+ *   • live_execution   — on submit we POST, get a run_id, and OPEN THE LIVE STREAM IMMEDIATELY
+ *                        (the backend WS proxy; ATLAS replays its per-run buffer so ms-fast events
+ *                        are never missed). The status strip + convergence update live.
+ *   • recorded_playback — when the stream/status reaches terminal we REST-fetch the full RunRecord
+ *                        (for amplitudes/layers) and play its captured snapshots back client-side.
+ *   • historical_replay — a run picked from the History panel (same recorded rendering, labelled).
+ * Playback is purely client-side and NEVER affects computation. Bundled sample runs are GENUINE
+ * captured ATLAS records, always labelled — never fabricated.
  */
 import { useEffect, useRef, useState } from 'react'
 import { observatoryApi } from '../api/client'
 import { isTerminal } from '../api/types'
-import type { ExperimentRequest, LayerView, RunRecord, StateView } from '../api/types'
+import type {
+  ExperimentRequest, LayerView, ObservatoryMode, RunRecord, RunStatus, StateView,
+} from '../api/types'
 import { useObservatory } from '../store'
+import { useObservatoryStream } from '../api/useObservatoryStream'
+import { isLiveResolved } from '../api/streamLogic'
 import { usePolling } from '../../trading/api/hooks'
 import {
   highlightedGateIndices, layerStateView, gatesAppliedAtLayer, runtimeMs, isStateTruncated,
@@ -48,6 +58,23 @@ function StripItem({ label, value, accent }: { label: string; value: string; acc
       <span className="obs-strip__value" title={value}>{value}</span>
     </div>
   )
+}
+
+/** Honest, always-visible badge for the three explicit Observatory modes. */
+function ModeBadge({ mode, connected, lifecycle }: {
+  mode: ObservatoryMode
+  connected: boolean
+  lifecycle: RunStatus | null
+}) {
+  if (mode === 'live_execution') {
+    return (
+      <Pill tone={connected ? 'ok' : 'stale'}>
+        LIVE EXECUTION{lifecycle ? ` · ${lifecycle}` : connected ? '' : ' · connecting'}
+      </Pill>
+    )
+  }
+  if (mode === 'historical_replay') return <Pill tone="accent">HISTORICAL REPLAY</Pill>
+  return <Pill tone="accent">RECORDED PLAYBACK</Pill>
 }
 
 function StateInspector({ state, nQubits, label, selectedBasis }: {
@@ -148,6 +175,7 @@ export default function QuantumObservatoryPage() {
   const record = useObservatory((s) => s.record)
   const layerIndex = useObservatory((s) => s.layerIndex)
   const selectedBasis = useObservatory((s) => s.selectedBasis)
+  const mode = useObservatory((s) => s.mode)
   const setRecord = useObservatory((s) => s.setRecord)
   const selectBasis = useObservatory((s) => s.selectBasis)
   const setMode = useObservatory((s) => s.setMode)
@@ -155,7 +183,17 @@ export default function QuantumObservatoryPage() {
   const [source, setSource] = useState<Source>('fixture')
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
-  const pollToken = useRef<{ cancelled: boolean } | null>(null)
+  // The currently-streaming run (live_execution). Null → the live stream is idle.
+  const [liveRunId, setLiveRunId] = useState<string | null>(null)
+  const [liveReq, setLiveReq] = useState<ExperimentRequest | null>(null)
+  const finalizingRef = useRef(false)
+
+  // Subscribe to the backend WS proxy the moment there is a live run (buffer-replay → no missed
+  // events). The hook resumes via after_seq + dedups by seq, and tears down on runId change.
+  const stream = useObservatoryStream({
+    runId: liveRunId,
+    enabled: mode === 'live_execution' && !!liveRunId,
+  })
 
   // Populate the workstation with a genuine captured run on first load (explicitly a fixture).
   useEffect(() => {
@@ -164,41 +202,75 @@ export default function QuantumObservatoryPage() {
       setSource('fixture')
       setMode('recorded_playback')
     }
-    return () => { if (pollToken.current) pollToken.current.cancelled = true }
   }, [setRecord, setMode])
 
-  const loadRecord = (r: RunRecord, src: Source) => {
+  // Load a RunRecord into the viewer under an explicit mode (recorded vs historical).
+  const loadRecord = (r: RunRecord, src: Source, m: ObservatoryMode) => {
     setRecord(r)
     setSource(src)
-    setMode('recorded_playback')
+    setMode(m)
     setSubmitError(null)
   }
+
+  // History click → historical_replay (same recorded rendering, labelled historical).
+  const loadFromHistory = (r: RunRecord, src: Source) => {
+    setLiveRunId(null) // leaving any live stream
+    loadRecord(r, src, 'historical_replay')
+  }
+
+  // Terminal reached on the live stream → REST-fetch the full record (amplitudes/layers) and
+  // transition live_execution → recorded_playback. Reconciled by run_id (+ WS seq ↔ REST record).
+  const finalizeLive = async (runId: string) => {
+    if (finalizingRef.current) return
+    finalizingRef.current = true
+    try {
+      let rec = await observatoryApi.getRun(runId)
+      // The run is terminal server-side; briefly retry if the full result isn't attached yet.
+      const deadline = Date.now() + 10_000
+      while ((!isTerminal(rec.status) || rec.result == null) && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 800))
+        rec = await observatoryApi.getRun(runId)
+      }
+      loadRecord(rec, 'live', 'recorded_playback')
+      if (rec.status !== 'completed') setSubmitError(rec.error?.message ?? `run ${rec.status}`)
+    } catch (e) {
+      setSubmitError(e instanceof Error ? e.message : 'failed to load the completed run')
+      setMode('recorded_playback')
+    } finally {
+      setLiveRunId(null)
+      setSubmitting(false)
+      finalizingRef.current = false
+    }
+  }
+
+  // Drive the transition off the live lifecycle (status/completed/error events).
+  useEffect(() => {
+    if (mode !== 'live_execution' || !liveRunId) return
+    if (isLiveResolved(stream.lifecycle)) void finalizeLive(liveRunId)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, liveRunId, stream.lifecycle])
 
   const submit = async (req: ExperimentRequest) => {
     setSubmitting(true)
     setSubmitError(null)
-    if (pollToken.current) pollToken.current.cancelled = true
-    const token = { cancelled: false }
-    pollToken.current = token
+    finalizingRef.current = false
     try {
-      let rec = await observatoryApi.submitExperiment(req)
-      const deadline = Date.now() + 90_000
-      while (!isTerminal(rec.status)) {
-        if (token.cancelled) return
-        if (Date.now() > deadline) throw new Error('timed out waiting for ATLAS to finish the run')
-        await new Promise((r) => setTimeout(r, 1200))
-        rec = await observatoryApi.getRun(rec.run_id)
-      }
-      if (token.cancelled) return
-      loadRecord(rec, 'live')
-      if (rec.status !== 'completed') setSubmitError(rec.error?.message ?? `run ${rec.status}`)
+      const rec = await observatoryApi.submitExperiment(req)
+      // Enter live_execution and OPEN THE STREAM IMMEDIATELY (before any event could be missed).
+      setRecord(null)          // the live view supersedes any prior recorded run
+      setSource('live')
+      setLiveReq(req)
+      setMode('live_execution')
+      setLiveRunId(rec.run_id)
+      // Rare: ATLAS returned a terminal status synchronously → go straight to recorded fetch.
+      if (isTerminal(rec.status)) void finalizeLive(rec.run_id)
     } catch (e) {
       setSubmitError(e instanceof Error ? e.message : 'experiment submission failed')
-    } finally {
-      if (!token.cancelled) setSubmitting(false)
+      setSubmitting(false)
     }
   }
 
+  const liveMode = mode === 'live_execution'
   const result = record?.result ?? null
   const nQubits = result?.n_qubits ?? 0
   const sel = layerStateView(record, layerIndex)
@@ -206,15 +278,33 @@ export default function QuantumObservatoryPage() {
   const appliedGates = gatesAppliedAtLayer(result?.layers ?? [], sel.position)
   const rtMs = runtimeMs(record)
 
+  // Status-strip values are live during execution (record is not yet fetched), recorded otherwise.
+  const stripAlgorithm = liveMode
+    ? (typeof liveReq?.algorithm === 'string' ? liveReq.algorithm : '—')
+    : (reqField(record, 'algorithm') ?? record?.kind ?? '—')
+  const stripQubits = liveMode
+    ? (liveReq?.qubits != null ? String(liveReq.qubits) : '—')
+    : (nQubits ? String(nQubits) : '—')
+  const stripStatus = liveMode ? (stream.lifecycle ?? 'submitted') : (record?.status ?? '—')
+
   return (
     <>
       {/* ---- top status strip ---- */}
       <div className="obs-strip">
-        <StripItem label="Algorithm" value={reqField(record, 'algorithm') ?? record?.kind ?? '—'} accent />
+        <StripItem label="Algorithm" value={stripAlgorithm} accent />
         <StripItem label="Backend" value={result?.executing_backend ?? result?.selected_backend ?? '—'} />
-        <StripItem label="Qubits" value={nQubits ? String(nQubits) : '—'} />
-        <StripItem label="Iteration" value={sel.total ? `${sel.position + 1} / ${sel.total}  ·  ${appliedGates} gates` : '—'} />
-        <StripItem label="Runtime" value={rtMs != null ? `${rtMs} ms` : '—'} />
+        <StripItem label="Qubits" value={stripQubits} />
+        <StripItem label="Status" value={stripStatus} />
+        <StripItem
+          label="Iteration"
+          value={liveMode
+            ? (stream.trajectory.length ? `iter ${stream.trajectory[stream.trajectory.length - 1].iter}` : '—')
+            : (sel.total ? `${sel.position + 1} / ${sel.total}  ·  ${appliedGates} gates` : '—')}
+        />
+        <StripItem label="Runtime" value={!liveMode && rtMs != null ? `${rtMs} ms` : '—'} />
+        <div className="obs-strip__item" style={{ marginLeft: 'auto' }}>
+          <ModeBadge mode={mode} connected={stream.connected} lifecycle={stream.lifecycle} />
+        </div>
       </div>
 
       {/* ---- 3-column workstation ---- */}
@@ -223,9 +313,21 @@ export default function QuantumObservatoryPage() {
         <div className="obs-col">
           <Card
             title="Problem Formulation"
-            right={<DataStateBadge state={source === 'live' ? 'ok' : 'stale'} detail={source === 'live' ? 'live ATLAS run' : 'captured fixture'} />}
+            right={<DataStateBadge
+              state={liveMode ? (stream.connected ? 'ok' : 'stale') : source === 'live' ? 'ok' : 'stale'}
+              detail={liveMode ? 'live ATLAS stream' : source === 'live' ? 'live ATLAS run' : 'captured fixture'}
+            />}
           >
-            {record ? (
+            {liveMode ? (
+              <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '3px 10px', fontSize: 11.5 }}>
+                <span className="muted">run</span><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{liveRunId ?? '—'}</span>
+                <span className="muted">algorithm</span><span>{stripAlgorithm}</span>
+                <span className="muted">qubits</span><span>{stripQubits}</span>
+                <span className="muted">status</span><span>{stripStatus}</span>
+                <span className="muted">stream</span><span>{stream.connected ? 'connected (live)' : 'connecting…'}</span>
+                <span className="muted">events</span><span className="num">{stream.events.length}{stream.lastSeq != null ? ` · seq ${stream.lastSeq}` : ''}</span>
+              </div>
+            ) : record ? (
               <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '3px 10px', fontSize: 11.5 }}>
                 <span className="muted">run</span><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{record.run_id}</span>
                 <span className="muted">kind</span><span>{record.kind}</span>
@@ -233,7 +335,7 @@ export default function QuantumObservatoryPage() {
                 <span className="muted">representation</span><span>{result?.actual_representation ?? reqField(record, 'representation') ?? '—'}</span>
                 <span className="muted">precision</span><span>{result?.precision ?? '—'}</span>
                 <span className="muted">status</span><span>{record.status}</span>
-                <span className="muted">source</span><span>{source === 'live' ? 'live ATLAS execution' : 'captured fixture (recorded)'}</span>
+                <span className="muted">source</span><span>{mode === 'historical_replay' ? 'historical run (recorded)' : source === 'live' ? 'live ATLAS execution (recorded)' : 'captured fixture (recorded)'}</span>
               </div>
             ) : (
               <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>No experiment loaded.</div>
@@ -259,10 +361,10 @@ export default function QuantumObservatoryPage() {
       {/* ---- bottom: circuit, convergence + verification, history ---- */}
       <CircuitExplorer circuit={result?.circuit ?? null} highlighted={highlighted} />
       <div className="obs-split">
-        <ConvergencePanel result={result} />
+        <ConvergencePanel result={result} liveTrajectory={liveMode ? stream.trajectory : undefined} />
         <VerificationPanel result={result} />
       </div>
-      <ExperimentHistory activeId={record?.run_id ?? null} onLoad={loadRecord} />
+      <ExperimentHistory activeId={(liveMode ? liveRunId : record?.run_id) ?? null} onLoad={loadFromHistory} />
     </>
   )
 }

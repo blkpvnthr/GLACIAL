@@ -13,10 +13,11 @@ import time
 import uuid
 from typing import Any, Optional
 
-from fastapi import Depends, FastAPI, Header, Path, Request
+from fastapi import Depends, FastAPI, Header, Path, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from . import observatory_ws
 from .adapters.atlas import AtlasObservatoryAdapter, HttpAtlasTransport
 from .adapters.cengine import (
     CEngineReadOnlyAdapter,
@@ -410,5 +411,21 @@ def create_app(
     @app.get("/api/observatory/telemetry")
     async def obs_telemetry(principal: Principal = Depends(current_principal)) -> Any:
         return _observatory(lambda a: a.telemetry())
+
+    # ─────────── ATLAS live-telemetry WebSocket PROXY (browser ↔ backend ↔ ATLAS) ───────────
+    # The browser subscribes to run events ONLY through this backend: it never holds the ATLAS
+    # base URL or token. The handler verifies the Supabase JWT from the ?access_token query param
+    # (browsers cannot set WS auth headers), mints a single-use ws-ticket server-side, opens the
+    # upstream ATLAS WS itself, and relays each upstream frame verbatim. Resume via ?after_seq;
+    # honest 'error' frame (never fabricated data) when upstream is unavailable.
+    @app.websocket("/api/observatory/runs/{run_id}/events")
+    async def obs_run_events(websocket: WebSocket, run_id: str) -> None:
+        await observatory_ws.handle(
+            websocket, run_id,
+            dev_allow_anon=settings.dev_allow_anon,
+            verifier=verifier,
+            atlas=atlas,
+            atlas_base_url=settings.atlas_base_url,
+        )
 
     return app

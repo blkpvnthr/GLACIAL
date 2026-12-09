@@ -15,7 +15,9 @@ import time
 import jwt
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
+from glacial_api import observatory_ws
 from glacial_api.adapters.atlas import AtlasObservatoryAdapter, FixtureAtlasTransport
 from glacial_api.app import create_app
 from glacial_api.config import Settings
@@ -244,3 +246,87 @@ def test_no_adapter_configured_is_honest_unavailable():
     r = c.get("/api/observatory/capabilities", headers=_auth("user-A"))
     assert r.status_code == 200
     assert r.json()["state"] == "unavailable"
+
+
+# ═══════════ WebSocket proxy: pure helpers (no socket) ═══════════
+
+def test_atlas_ws_url_derives_ws_scheme_and_escapes():
+    # http → ws, host+port preserved, run_id path-escaped, ticket query-escaped.
+    assert observatory_ws.atlas_ws_url("http://127.0.0.1:8099", "run-123", "tkt-abc") == \
+        "ws://127.0.0.1:8099/api/v1/runs/run-123/events?ticket=tkt-abc"
+    assert observatory_ws.atlas_ws_url("https://atlas.example:443", "r/1", "t k") == \
+        "wss://atlas.example:443/api/v1/runs/r%2F1/events?ticket=t%20k"
+
+
+def test_parse_after_seq():
+    assert observatory_ws.parse_after_seq(None) is None
+    assert observatory_ws.parse_after_seq("") is None
+    assert observatory_ws.parse_after_seq("not-a-number") is None
+    assert observatory_ws.parse_after_seq("0") == 0
+    assert observatory_ws.parse_after_seq("42") == 42
+
+
+def test_frame_after_seq_ok():
+    # No filter → always forward.
+    assert observatory_ws.frame_after_seq_ok('{"seq":1}', None) is True
+    # seq must be strictly greater than after_seq.
+    assert observatory_ws.frame_after_seq_ok('{"seq":5}', 5) is False
+    assert observatory_ws.frame_after_seq_ok('{"seq":6}', 5) is True
+    # Unparseable / seq-less frames are forwarded verbatim (never silently dropped).
+    assert observatory_ws.frame_after_seq_ok("not json", 5) is True
+    assert observatory_ws.frame_after_seq_ok('{"kind":"heartbeat"}', 5) is True
+
+
+def test_error_and_heartbeat_frames():
+    ef = observatory_ws.error_frame("run-9", "upstream_unavailable", "down")
+    assert ef == {"kind": "error", "run_id": "run-9",
+                  "payload": {"code": "upstream_unavailable", "message": "down"}}
+    hb = observatory_ws.heartbeat_frame()
+    assert hb["kind"] == "heartbeat" and isinstance(hb["ts_ms"], int)
+
+
+# ═══════════ WebSocket proxy: route behaviour (TestClient; no live upstream) ═══════════
+
+def test_ws_unconfigured_adapter_sends_error_frame_then_closes():
+    # No adapter (fixture_mode): authenticate via ?access_token, then receive the honest
+    # upstream_unavailable error frame and a clean close. The live upstream relay path is
+    # exercised separately (requires a running atlas-serve).
+    c = _make_client(with_adapter=False)
+    token = _token("user-A")
+    with c.websocket_connect(f"/api/observatory/runs/run-123/events?access_token={token}") as ws:
+        frame = ws.receive_json()
+        assert frame["kind"] == "error"
+        assert frame["run_id"] == "run-123"
+        assert frame["payload"]["code"] == "upstream_unavailable"
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_json()  # server closed after the single error frame
+
+
+def test_ws_missing_token_rejected_at_handshake(client):
+    # No ?access_token (non-dev mode) → handshake rejected (close 1008) before accept.
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/api/observatory/runs/run-123/events") as ws:
+            ws.receive_text()
+
+
+def test_ws_invalid_token_rejected_at_handshake(client):
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(
+            "/api/observatory/runs/run-123/events?access_token=garbage"
+        ) as ws:
+            ws.receive_text()
+
+
+def test_ws_dev_anon_accepts_without_token_then_errors_when_unconfigured():
+    # dev_allow_anon accepts without a token; with no adapter it still returns the honest
+    # error frame (proving the anon auth branch reaches the relay/no-adapter path).
+    repo = InMemoryMembershipRepository(
+        memberships={"dev-anon": [TenantMembership("tenant-A", Role.ADMIN)]},
+        tenant_accounts={"tenant-A": ["sandbox-A1"]},
+    )
+    settings = Settings(dev_allow_anon=True, fixture_mode=True)
+    c = TestClient(create_app(settings, repo=repo, verifier=None, atlas=None))
+    with c.websocket_connect("/api/observatory/runs/run-7/events") as ws:
+        frame = ws.receive_json()
+        assert frame["kind"] == "error"
+        assert frame["payload"]["code"] == "upstream_unavailable"

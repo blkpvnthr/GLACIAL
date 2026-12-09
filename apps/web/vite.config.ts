@@ -26,6 +26,9 @@ export default defineConfig({
       '/api': {
         target: process.env.VITE_GLACIAL_API_TARGET ?? 'http://127.0.0.1:8080',
         changeOrigin: true,
+        // The Observatory live-telemetry proxy (/api/observatory/runs/{id}/events) upgrades
+        // to a WebSocket; the dev proxy must forward the upgrade to the GLACIAL backend.
+        ws: true,
       },
     },
   },

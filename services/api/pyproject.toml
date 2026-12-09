@@ -9,6 +9,9 @@ dependencies = [
     "pydantic>=2.6,<3",
     "pyjwt[crypto]>=2.8,<3",
     "httpx>=0.27,<0.29",
+    # Server-side async client for the ATLAS WebSocket proxy (observatory live telemetry).
+    # The browser reaches ATLAS ONLY through this backend; it never holds the ATLAS URL/token.
+    "websockets>=12,<14",
 ]
 
 [project.optional-dependencies]
