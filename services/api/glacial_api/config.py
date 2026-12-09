@@ -23,6 +23,10 @@ class Settings:
     allowed_origins: tuple[str, ...] = field(default_factory=tuple)
     # C-Engine gateway (server-side only; NEVER exposed to the browser).
     cengine_gateway_base_url: str = ""
+    # ATLAS Quantum-Observatory (server-side only; the base URL and bearer token are
+    # NEVER exposed to the browser — the browser drives experiments through this backend).
+    atlas_base_url: str = "http://127.0.0.1:8099"
+    atlas_api_token: str = "dev"
     # M1 safety rails.
     read_only: bool = True             # M1 is strictly read-only (no writes)
     fixture_mode: bool = False         # serve recorded gateway fixtures (M1 verification)
@@ -51,6 +55,8 @@ def load_settings(env: Optional[dict] = None) -> Settings:
         supabase_hs256_secret=e.get("GLACIAL_SUPABASE_HS256_SECRET", ""),
         allowed_origins=tuple(_csv(e.get("GLACIAL_ALLOWED_ORIGINS"))),
         cengine_gateway_base_url=e.get("GLACIAL_CENGINE_GATEWAY_URL", ""),
+        atlas_base_url=e.get("ATLAS_BASE_URL", "http://127.0.0.1:8099"),
+        atlas_api_token=e.get("ATLAS_API_TOKEN", "dev"),
         read_only=e.get("GLACIAL_READ_ONLY", "1").lower() not in {"0", "false", "no"},
         fixture_mode=e.get("GLACIAL_FIXTURE_MODE", "").lower() in {"1", "true", "yes"},
         dev_allow_anon=e.get("GLACIAL_DEV_ALLOW_ANON", "").lower() in {"1", "true", "yes"},

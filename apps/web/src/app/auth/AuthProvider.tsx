@@ -39,14 +39,27 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 
 const EMPTY_AAL: AssuranceLevel = { currentLevel: null, nextLevel: null }
 
+// DEV-ONLY local-verification bypass. Double-gated: active ONLY in a `vite dev` build
+// (`import.meta.env.DEV`) AND when `VITE_DEV_AUTH_BYPASS=1` is explicitly set. A production
+// build has `DEV === false`, so this can NEVER be enabled in production. It is a SUPPLEMENTARY
+// UX shim only — it grants access to NOTHING server-side (the GLACIAL backend still verifies a
+// real Supabase JWT on every call; in local dev the backend runs dev-anon). It exists so the
+// Quantum Observatory can be rendered and Playwright-verified without a live Supabase project.
+const DEV_AUTH_BYPASS = import.meta.env.DEV && import.meta.env.VITE_DEV_AUTH_BYPASS === '1'
+const MOCK_DEV_SESSION = {
+  access_token: 'dev-anon', token_type: 'bearer', expires_in: 3600,
+  refresh_token: 'dev-anon', user: { id: 'dev-anon', email: 'dev@local' },
+} as unknown as Session
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null)
+  const [session, setSession] = useState<Session | null>(DEV_AUTH_BYPASS ? MOCK_DEV_SESSION : null)
   const [aal, setAal] = useState<AssuranceLevel>(EMPTY_AAL)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!DEV_AUTH_BYPASS)
   // Persists across auth-state callbacks within a single mount; ref ⇒ not a dep.
   const provisioned = useRef(false)
 
   useEffect(() => {
+    if (DEV_AUTH_BYPASS) return // dev bypass: static mock session, no Supabase calls
     let active = true
 
     const provision = async (s: Session | null) => {

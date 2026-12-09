@@ -16,6 +16,10 @@ class ApiError(Exception):
             self.code = code
 
 
+class InvalidRequest(ApiError):
+    status, code = 400, "invalid_request"
+
+
 class Unauthenticated(ApiError):
     status, code = 401, "unauthenticated"
 

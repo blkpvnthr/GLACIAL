@@ -1,7 +1,7 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   Activity, Atom, BookOpen, Brain, ChevronsLeft, ChevronsRight, CreditCard, Database,
-  FlaskConical, LayoutDashboard, ListOrdered, Microscope, Plug, Settings, Shield,
+  FlaskConical, LayoutDashboard, ListOrdered, Microscope, Orbit, Plug, Settings, Shield,
   Terminal, Wallet,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -31,6 +31,7 @@ const NAV: NavGroup[] = [
     { to: '/market-data', label: 'Market Data', icon: Database },
   ]},
   { title: 'Scientific & Computational', items: [
+    { to: '/quantum-observatory', label: 'Quantum Observatory', icon: Orbit },
     { to: '/observatory/strix', label: 'STRIX Observatory', icon: Microscope, gated: true },
     { to: '/observatory/atlas', label: 'ATLAS Observatory', icon: Atom, gated: true },
   ]},

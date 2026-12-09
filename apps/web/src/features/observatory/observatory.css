@@ -1,0 +1,116 @@
+/*
+ * ATLAS Quantum Observatory — layout + Q-sphere chrome. Scoped under `.cengine` so it reuses the
+ * trading design-system tokens (accent #03e3fc, surfaces, dividers, JetBrains Mono) and never
+ * leaks outside the engine surface. Light theme only.
+ */
+
+/* ---- top status strip ---- */
+.cengine .obs-strip {
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--sp-md);
+}
+.cengine .obs-strip__item {
+  background: var(--surface); border: 1px solid var(--card-border); border-radius: var(--card-radius);
+  padding: var(--sp-sm) var(--sp-md); display: flex; flex-direction: column; gap: 2px; min-width: 0;
+}
+.cengine .obs-strip__label { font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
+.cengine .obs-strip__value { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cengine .obs-strip__item--accent { border-color: var(--accent); }
+
+/* ---- 3-column workstation grid; the center (Q-sphere) dominates ---- */
+.cengine .obs-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 300px) minmax(0, 1fr) minmax(300px, 340px);
+  gap: var(--sp-lg); align-items: start;
+}
+.cengine .obs-col { display: flex; flex-direction: column; gap: var(--sp-lg); min-width: 0; }
+.cengine .obs-col--center { gap: var(--sp-md); }
+
+@media (max-width: 1280px) {
+  .cengine .obs-grid { grid-template-columns: 1fr; }
+  .cengine .obs-strip { grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-width: 640px) {
+  .cengine .obs-strip { grid-template-columns: 1fr 1fr; }
+}
+
+/* ---- Q-sphere stage (dominant element) ---- */
+.cengine .obs-qsphere {
+  position: relative;
+  width: 100%;
+  height: clamp(460px, 62vh, 760px);
+  border: 1px solid var(--card-border);
+  border-radius: var(--card-radius);
+  background:
+    radial-gradient(circle at 50% 42%, #ffffff 0%, var(--surface) 46%, var(--surface-2) 100%);
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(48, 52, 59, 0.05);
+}
+.cengine .obs-qsphere canvas { display: block; width: 100% !important; height: 100% !important; }
+
+.cengine .obs-qsphere__overlay { position: absolute; z-index: 3; font-family: var(--font-family); }
+.cengine .obs-qsphere__overlay--top {
+  top: 10px; left: 10px; right: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.cengine .obs-qsphere__caption {
+  font-size: 11px; letter-spacing: 0.04em; color: var(--text-secondary);
+  background: color-mix(in srgb, var(--surface) 82%, transparent); border: 1px solid var(--divider);
+  border-radius: 999px; padding: 3px 10px; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+.cengine .obs-qsphere__notice {
+  position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px;
+  align-items: center; justify-content: center; text-align: center; padding: 24px;
+}
+.cengine .obs-qsphere__notice strong { font-size: 13px; color: var(--text-primary); max-width: 460px; }
+.cengine .obs-qsphere__notice .muted { font-size: 11.5px; max-width: 460px; }
+
+.cengine .obs-qsphere__overlay--legend { bottom: 12px; left: 12px; }
+.cengine .obs-qsphere__overlay--scale { bottom: 12px; right: 12px; text-align: right; }
+.cengine .obs-qsphere__overlay--capped { top: 46px; left: 12px; font-size: 10px; background: color-mix(in srgb, var(--surface) 82%, transparent); border: 1px solid var(--divider); border-radius: 6px; padding: 3px 7px; }
+
+.cengine .obs-legend__title { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 3px; }
+.cengine .obs-legend__bar {
+  width: 150px; height: 10px; border-radius: 3px; border: 1px solid var(--divider);
+  background: linear-gradient(to right,
+    hsl(0,85%,52%), hsl(60,85%,52%), hsl(120,85%,52%), hsl(180,85%,52%),
+    hsl(240,85%,52%), hsl(300,85%,52%), hsl(360,85%,52%));
+}
+.cengine .obs-legend__ticks { display: flex; justify-content: space-between; width: 150px; font-size: 9px; color: var(--text-muted); }
+
+.cengine .obs-scale { display: flex; gap: 12px; align-items: flex-end; justify-content: flex-end; }
+.cengine .obs-scale__item { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.cengine .obs-scale__dot { display: inline-block; border-radius: 50%; background: color-mix(in srgb, var(--accent) 55%, #79aebf); border: 1px solid var(--card-border); }
+.cengine .obs-scale__item .num { font-size: 9px; }
+
+.cengine .obs-qsphere__overlay--selected {
+  top: 46px; right: 12px; width: 220px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent); border: 1px solid var(--card-border);
+  border-radius: var(--card-radius); padding: 8px 10px; box-shadow: 0 2px 8px rgba(48,52,59,0.12);
+}
+.cengine .obs-sel__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.cengine .obs-sel__ket { font-size: 14px; font-weight: 700; color: var(--accent); }
+.cengine .obs-sel__grid { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; }
+.cengine .obs-sel__grid dt { font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+.cengine .obs-sel__grid dd { margin: 0; font-size: 11px; text-align: right; }
+
+/* ---- playback bar ---- */
+.cengine .obs-playback {
+  display: flex; align-items: center; gap: var(--sp-sm); flex-wrap: wrap;
+  background: var(--surface); border: 1px solid var(--card-border); border-radius: var(--card-radius);
+  padding: var(--sp-sm) var(--sp-md);
+}
+.cengine .obs-playback__slider { flex: 2 1 220px; min-width: 140px; accent-color: var(--accent); cursor: pointer; }
+.cengine .obs-playback__slider:disabled { cursor: not-allowed; opacity: 0.5; }
+
+/* ---- history ---- */
+.cengine .obs-history__row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 8px; border: 1px solid var(--divider); border-radius: 6px; margin-bottom: 6px;
+  cursor: pointer; background: var(--surface); width: 100%; text-align: left; font-family: var(--font-family);
+}
+.cengine .obs-history__row:hover { background: var(--hover); }
+.cengine .obs-history__row--active { border-color: var(--accent); box-shadow: inset 2px 0 0 var(--accent); }
+.cengine .obs-history__row:last-child { margin-bottom: 0; }
+
+.cengine .obs-split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-lg); align-items: start; }
+@media (max-width: 1024px) { .cengine .obs-split { grid-template-columns: 1fr; } }

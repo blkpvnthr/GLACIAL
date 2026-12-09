@@ -12,6 +12,7 @@ const TerminalPage = lazy(() => import('../features/trading/pages/TerminalPage')
 const StrategiesPage = lazy(() => import('../features/trading/pages/StrategiesPage'))
 const RiskPage = lazy(() => import('../features/trading/pages/RiskPage'))
 const MarketDataPage = lazy(() => import('../features/trading/pages/MarketDataPage'))
+const QuantumObservatoryPage = lazy(() => import('../features/observatory/pages/QuantumObservatoryPage'))
 
 // Auth "front door" — public and step-up flows (own full-screen branded layout).
 const LoginPage = lazy(() => import('../features/auth/pages/LoginPage'))
@@ -76,6 +77,7 @@ export const router = createBrowserRouter([
       { path: 'market-data', element: page(<MarketDataPage />) },
       { path: 'strategy-lab', element: <GatedPage title="Strategy Lab" track="A — Commercial product" milestone="M5" summary="Conversational AI strategy development with a declarative strategy specification, safe compilation, and spec-driven backtesting. Requires the strategy-spec architecture (next critical milestone) and the AI agent." /> },
       // Scientific & Computational.
+      { path: 'quantum-observatory', element: page(<QuantumObservatoryPage />) },
       { path: 'observatory/strix', element: <GatedPage title="STRIX Scientific Observatory" track="B — STRIX verification" milestone="S4" summary="Transparent scientific & financial evidence verification over real STRIX events. Requires STRIX's verification event plane and (for scientific scope) scholarly ingestion to be wired — currently an implementation gap, not fabricated here." /> },
       { path: 'observatory/atlas', element: <GatedPage title="ATLAS Quantum Observatory" track="C — ATLAS computation" milestone="A7" summary="Observable Rust-native computation: workloads, Q-sphere, circuits, measurements, optimization convergence — driven by real ATLAS telemetry. Gated OFF until ATLAS M10 lands compiling and a persistent-worker IPC + telemetry relay exist." /> },
       // Knowledge & Memory.

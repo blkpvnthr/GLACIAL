@@ -17,6 +17,7 @@ from fastapi import Depends, FastAPI, Header, Path, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from .adapters.atlas import AtlasObservatoryAdapter, HttpAtlasTransport
 from .adapters.cengine import (
     CEngineReadOnlyAdapter,
     FixtureGatewayTransport,
@@ -34,6 +35,7 @@ from .errors import (
     RoleInsufficient,
     TradingNotAuthorized,
     Unauthenticated,
+    UpstreamUnavailable,
     WriteDisabled,
 )
 from .repo import MembershipRepository
@@ -78,6 +80,7 @@ def create_app(
     repo: Optional[MembershipRepository] = None,
     verifier: Optional[JwtVerifier] = None,
     adapter: Optional[CEngineReadOnlyAdapter] = None,
+    atlas: Optional[AtlasObservatoryAdapter] = None,
 ) -> FastAPI:
     settings = settings or load_settings()
     verifier = verifier or _build_verifier(settings)
@@ -85,6 +88,13 @@ def create_app(
         transport = (FixtureGatewayTransport({}) if settings.fixture_mode or not settings.cengine_gateway_base_url
                      else HttpGatewayTransport(settings.cengine_gateway_base_url))
         adapter = CEngineReadOnlyAdapter(transport, repo)
+    # ATLAS observatory proxy: the token lives server-side only. In fixture mode we leave it
+    # unset (routes return the honest 'unavailable' envelope); otherwise bind the live
+    # HTTP transport from settings. A caller-injected adapter (tests) always wins.
+    if atlas is None and not settings.fixture_mode:
+        atlas = AtlasObservatoryAdapter(
+            HttpAtlasTransport(settings.atlas_base_url, settings.atlas_api_token)
+        )
     # Centralized authorization boundary (directive §6/§8). Deterministic; routes inject now().
     authz = (AuthorizationService(repo, reauth_max_age_seconds=settings.reauth_max_age_seconds)
              if repo is not None else None)
@@ -352,5 +362,53 @@ def create_app(
     @app.post("/api/trading/{account}/{sub:path}")
     async def t_write(account: str, sub: str, ctx: tuple = Depends(current_tenant)) -> Any:
         raise WriteDisabled("all trading writes are disabled in M2 (read-only)")
+
+    # ─────────── ATLAS Quantum-Observatory proxy (read-only, $0 simulation) ───────────
+    # The browser drives quantum experiments and reads results ONLY through this backend —
+    # it never holds the ATLAS base URL or bearer token. These are compute routes (not
+    # account-scoped), so they authenticate the principal but do NOT resolve a tenant.
+    # On upstream failure we return the honest 'unavailable' envelope (mirrors the trading
+    # surface) rather than a 500; malformed/budgeted requests are rejected as typed 400s.
+    def _obs_unavailable(detail: str) -> dict:
+        return {"state": "unavailable", "as_of_ns": None,
+                "source": "glacial-backend", "detail": detail, "data": None}
+
+    def _observatory(call) -> Any:
+        if atlas is None:
+            return _obs_unavailable("observatory backend not configured")
+        try:
+            return call(atlas)
+        except UpstreamUnavailable as exc:  # honest unavailable, never fabricated
+            return _obs_unavailable(str(exc))
+        # InvalidRequest (forbidden/budgeted/malformed) is NOT caught here → typed 400.
+
+    @app.get("/api/observatory/capabilities")
+    async def obs_capabilities(principal: Principal = Depends(current_principal)) -> Any:
+        return _observatory(lambda a: a.capabilities())
+
+    @app.post("/api/observatory/experiments")
+    async def obs_submit(body: dict[str, Any], principal: Principal = Depends(current_principal)) -> Any:
+        return _observatory(lambda a: a.submit_experiment(body))
+
+    @app.get("/api/observatory/runs")
+    async def obs_list_runs(limit: Optional[int] = None,
+                            principal: Principal = Depends(current_principal)) -> Any:
+        return _observatory(lambda a: a.list_runs(limit))
+
+    @app.get("/api/observatory/runs/{run_id}")
+    async def obs_get_run(run_id: str, principal: Principal = Depends(current_principal)) -> Any:
+        return _observatory(lambda a: a.get_run(run_id))
+
+    @app.post("/api/observatory/runs/{run_id}/cancel")
+    async def obs_cancel(run_id: str, principal: Principal = Depends(current_principal)) -> Any:
+        return _observatory(lambda a: a.cancel(run_id))
+
+    @app.post("/api/observatory/ws-ticket")
+    async def obs_ws_ticket(principal: Principal = Depends(current_principal)) -> Any:
+        return _observatory(lambda a: a.ws_ticket())
+
+    @app.get("/api/observatory/telemetry")
+    async def obs_telemetry(principal: Principal = Depends(current_principal)) -> Any:
+        return _observatory(lambda a: a.telemetry())
 
     return app
