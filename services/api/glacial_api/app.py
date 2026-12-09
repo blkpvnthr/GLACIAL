@@ -32,6 +32,7 @@ from .errors import (
     EntitlementInsufficient,
     Forbidden,
     MfaRequired,
+    NotFound,
     ReauthRequired,
     RoleInsufficient,
     TradingNotAuthorized,
@@ -39,6 +40,7 @@ from .errors import (
     UpstreamUnavailable,
     WriteDisabled,
 )
+from .observatory_store import ObservatoryStore
 from .repo import MembershipRepository
 from .security.assurance import AAL, assurance_from_claims
 from .security.jwt_verify import JwtError, JwtVerifier
@@ -82,6 +84,7 @@ def create_app(
     verifier: Optional[JwtVerifier] = None,
     adapter: Optional[CEngineReadOnlyAdapter] = None,
     atlas: Optional[AtlasObservatoryAdapter] = None,
+    observatory_store: Optional[ObservatoryStore] = None,
 ) -> FastAPI:
     settings = settings or load_settings()
     verifier = verifier or _build_verifier(settings)
@@ -96,6 +99,12 @@ def create_app(
         atlas = AtlasObservatoryAdapter(
             HttpAtlasTransport(settings.atlas_base_url, settings.atlas_api_token)
         )
+    # Durable, owner-scoped saved-experiment store. A caller-injected store (tests) always wins;
+    # otherwise it is built from settings (default ./state/observatory.sqlite). This is GLACIAL's
+    # own persistence — ATLAS remains the authoritative COMPUTE engine.
+    if observatory_store is None:
+        observatory_store = ObservatoryStore(settings.observatory_db_path)
+
     # Centralized authorization boundary (directive §6/§8). Deterministic; routes inject now().
     authz = (AuthorizationService(repo, reauth_max_age_seconds=settings.reauth_max_age_seconds)
              if repo is not None else None)
@@ -411,6 +420,89 @@ def create_app(
     @app.get("/api/observatory/telemetry")
     async def obs_telemetry(principal: Principal = Depends(current_principal)) -> Any:
         return _observatory(lambda a: a.telemetry())
+
+    # ─────────── Durable, owner-scoped saved experiments (replay survives ATLAS restart) ───────────
+    # ATLAS's run store is in-memory; GLACIAL persists the authoritative RunRecord a user chose to
+    # keep so it survives a browser reload AND an ATLAS restart. EVERY route is owner-scoped —
+    # owner == principal.user_id — so a caller can only ever touch its OWN saved runs. The backend
+    # FETCHES the record from ATLAS itself on save (never trusting a client-supplied body).
+    # Replay/export read ONLY from this store and never touch ATLAS; rerun is the only path back to
+    # ATLAS and goes through the zero-cost sanitizing adapter.
+    def _store_unavailable() -> dict:
+        return _obs_unavailable("saved-experiment store not configured")
+
+    @app.post("/api/observatory/experiments/{run_id}/save")
+    async def obs_save(run_id: str, principal: Principal = Depends(current_principal)) -> Any:
+        if observatory_store is None:
+            return _store_unavailable()
+        if atlas is None:
+            return _obs_unavailable("observatory backend not configured")
+        try:
+            record = atlas.get_run(run_id)  # fetched from ATLAS — NOT a client-supplied body
+        except UpstreamUnavailable as exc:
+            return _obs_unavailable(str(exc))
+        if not isinstance(record, dict) or not record.get("run_id"):
+            return _obs_unavailable(f"run {run_id!r} is unknown to ATLAS or malformed")
+        return observatory_store.save(principal.user_id, record)
+
+    @app.get("/api/observatory/saved")
+    async def obs_saved_list(q: Optional[str] = None, limit: int = 100,
+                             principal: Principal = Depends(current_principal)) -> Any:
+        if observatory_store is None:
+            return _store_unavailable()
+        return observatory_store.list(principal.user_id, q=q, limit=limit)
+
+    @app.get("/api/observatory/saved/{run_id}")
+    async def obs_saved_get(run_id: str, principal: Principal = Depends(current_principal)) -> Any:
+        if observatory_store is None:
+            return _store_unavailable()
+        rec = observatory_store.get(principal.user_id, run_id)
+        if rec is None:  # not owned / missing — never serve another user's saved run
+            raise NotFound(f"no saved experiment {run_id!r}")
+        return rec
+
+    @app.get("/api/observatory/saved/{run_id}/export")
+    async def obs_saved_export(run_id: str, principal: Principal = Depends(current_principal)) -> Any:
+        if observatory_store is None:
+            raise NotFound("saved-experiment store not configured")
+        rec = observatory_store.get(principal.user_id, run_id)
+        if rec is None:
+            raise NotFound(f"no saved experiment {run_id!r}")
+        safe = "".join(c for c in run_id if c.isalnum() or c in ("-", "_")) or "run"
+        return JSONResponse(
+            rec, headers={"Content-Disposition": f'attachment; filename="{safe}.json"'}
+        )
+
+    @app.get("/api/observatory/saved/{run_id}/integrity")
+    async def obs_saved_integrity(run_id: str, principal: Principal = Depends(current_principal)) -> Any:
+        if observatory_store is None:
+            raise NotFound("saved-experiment store not configured")
+        result = observatory_store.verify_integrity(principal.user_id, run_id)
+        if result is None:
+            raise NotFound(f"no saved experiment {run_id!r}")
+        return result
+
+    @app.post("/api/observatory/saved/{run_id}/rerun")
+    async def obs_saved_rerun(run_id: str, principal: Principal = Depends(current_principal)) -> Any:
+        # Re-submit the STORED request to ATLAS → a NEW run. Explicit and separate from replay.
+        # Zero-cost sanitation still applies (the adapter drops/rejects budget/physical fields).
+        if observatory_store is None:
+            return _store_unavailable()
+        rec = observatory_store.get(principal.user_id, run_id)
+        if rec is None:
+            raise NotFound(f"no saved experiment {run_id!r}")
+        if atlas is None:
+            return _obs_unavailable("observatory backend not configured")
+        stored_request = rec.get("request") if isinstance(rec.get("request"), dict) else {}
+        return _observatory(lambda a: a.submit_experiment(stored_request))
+
+    @app.delete("/api/observatory/saved/{run_id}")
+    async def obs_saved_delete(run_id: str, principal: Principal = Depends(current_principal)) -> Any:
+        if observatory_store is None:
+            return _store_unavailable()
+        if not observatory_store.delete(principal.user_id, run_id):  # owner-scoped
+            raise NotFound(f"no saved experiment {run_id!r}")
+        return {"run_id": run_id, "deleted": True}
 
     # ─────────── ATLAS live-telemetry WebSocket PROXY (browser ↔ backend ↔ ATLAS) ───────────
     # The browser subscribes to run events ONLY through this backend: it never holds the ATLAS

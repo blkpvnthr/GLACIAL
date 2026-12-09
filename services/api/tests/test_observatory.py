@@ -21,6 +21,7 @@ from glacial_api import observatory_ws
 from glacial_api.adapters.atlas import AtlasObservatoryAdapter, FixtureAtlasTransport
 from glacial_api.app import create_app
 from glacial_api.config import Settings
+from glacial_api.observatory_store import ObservatoryStore
 from glacial_api.repo import InMemoryMembershipRepository
 from glacial_api.security.jwt_verify import JwtVerifier
 from glacial_api.security.principal import TenantMembership
@@ -74,7 +75,7 @@ _FIXTURES: dict = {
         "run_id": "run-123", "kind": "experiment", "status": "completed",
         "request": {"algorithm": "grover", "qubits": 3},
         "created_ms": 1, "updated_ms": 2, "started_ms": 1, "completed_ms": 2,
-        "error": None, "result": {"counts": {"000": 10}},
+        "error": None, "result": {"counts": {"000": 10}, "evidence_hash": "sha256:deadbeef"},
     },
     "GET /runs": {"runs": [{"run_id": "run-123", "status": "completed"}]},
     "GET /runs?limit=5": {"runs": [{"run_id": "run-123", "status": "completed"}]},
@@ -85,8 +86,9 @@ _FIXTURES: dict = {
 
 def _make_client(fixtures: dict | None = None, *, with_adapter: bool = True) -> TestClient:
     repo = InMemoryMembershipRepository(
-        memberships={"user-A": [TenantMembership("tenant-A", Role.ADMIN)]},
-        tenant_accounts={"tenant-A": ["sandbox-A1"]},
+        memberships={"user-A": [TenantMembership("tenant-A", Role.ADMIN)],
+                     "user-B": [TenantMembership("tenant-B", Role.ADMIN)]},
+        tenant_accounts={"tenant-A": ["sandbox-A1"], "tenant-B": ["sandbox-B1"]},
     )
     # When no adapter is injected, fixture_mode keeps create_app from binding a live HTTP
     # transport, so the route exercises the 'backend not configured' envelope offline.
@@ -99,7 +101,11 @@ def _make_client(fixtures: dict | None = None, *, with_adapter: bool = True) -> 
         atlas = AtlasObservatoryAdapter(
             FixtureAtlasTransport(_FIXTURES if fixtures is None else fixtures)
         )
-    return TestClient(create_app(settings, repo=repo, verifier=verifier, atlas=atlas))
+    # A single-connection :memory: store is shared across the TestClient threadpool AND across
+    # both users (the ownership-isolation tests rely on one shared store seeing two owners).
+    store = ObservatoryStore(":memory:")
+    return TestClient(create_app(settings, repo=repo, verifier=verifier, atlas=atlas,
+                                 observatory_store=store))
 
 
 @pytest.fixture
@@ -330,3 +336,117 @@ def test_ws_dev_anon_accepts_without_token_then_errors_when_unconfigured():
         frame = ws.receive_json()
         assert frame["kind"] == "error"
         assert frame["payload"]["code"] == "upstream_unavailable"
+
+
+# ═══════════ Durable, owner-scoped saved experiments (save → list → get → export →
+#             integrity → rerun → delete), ownership isolation, and auth ═══════════
+
+def test_saved_requires_auth(client):
+    # Every saved route is authenticated (401 when unauthenticated, non-dev mode).
+    assert client.post("/api/observatory/experiments/run-123/save").status_code == 401
+    assert client.get("/api/observatory/saved").status_code == 401
+    assert client.get("/api/observatory/saved/run-123").status_code == 401
+    assert client.get("/api/observatory/saved/run-123/export").status_code == 401
+    assert client.get("/api/observatory/saved/run-123/integrity").status_code == 401
+    assert client.post("/api/observatory/saved/run-123/rerun").status_code == 401
+    assert client.delete("/api/observatory/saved/run-123").status_code == 401
+
+
+def test_save_fetches_from_atlas_and_persists_summary(client):
+    r = client.post("/api/observatory/experiments/run-123/save", headers=_auth("user-A"))
+    assert r.status_code == 200
+    s = r.json()
+    # Summary fields are extracted from the ATLAS-fetched record (not a client body).
+    assert s["run_id"] == "run-123"
+    assert s["algorithm"] == "grover"
+    assert s["qubits"] == 3
+    assert s["evidence_hash"] == "sha256:deadbeef"
+    assert s["status"] == "completed"
+
+
+def test_save_unknown_run_is_honest_unavailable(client):
+    # ATLAS does not know this run → honest 'unavailable' envelope (never fabricated / 500).
+    r = client.post("/api/observatory/experiments/nope/save", headers=_auth("user-A"))
+    assert r.status_code == 200
+    assert r.json()["state"] == "unavailable"
+
+
+def test_saved_full_lifecycle(client):
+    a = _auth("user-A")
+    # save
+    assert client.post("/api/observatory/experiments/run-123/save", headers=a).status_code == 200
+    # list (owner's summaries; optional q filter is case-insensitive on algorithm/run_id)
+    lst = client.get("/api/observatory/saved", headers=a).json()
+    assert [row["run_id"] for row in lst] == ["run-123"]
+    assert client.get("/api/observatory/saved?q=GROV", headers=a).json()[0]["run_id"] == "run-123"
+    assert client.get("/api/observatory/saved?q=zzz", headers=a).json() == []
+    # get full record (the replay source — survives ATLAS restart because it's from our store)
+    full = client.get("/api/observatory/saved/run-123", headers=a).json()
+    assert full["run_id"] == "run-123"
+    assert full["result"]["counts"]["000"] == 10
+    # export: same record as a JSON download (Content-Disposition attachment)
+    exp = client.get("/api/observatory/saved/run-123/export", headers=a)
+    assert exp.status_code == 200
+    assert 'attachment; filename="run-123.json"' in exp.headers["content-disposition"]
+    assert exp.json()["run_id"] == "run-123"
+    # integrity: stored record is well-formed and still carries the stored evidence_hash
+    integ = client.get("/api/observatory/saved/run-123/integrity", headers=a).json()
+    assert integ["ok"] is True
+    assert integ["evidence_hash"] == "sha256:deadbeef"
+    assert integ["evidence_hash_matches"] is True
+    # rerun: re-submit the STORED request to ATLAS → a NEW run (explicit, separate from replay)
+    rr = client.post("/api/observatory/saved/run-123/rerun", headers=a)
+    assert rr.status_code == 200
+    assert rr.json()["run_id"] == "run-123"  # fixture echoes POST /experiments
+    assert rr.json()["status"] == "submitted"
+    # delete
+    assert client.delete("/api/observatory/saved/run-123", headers=a).json() == {
+        "run_id": "run-123", "deleted": True}
+    assert client.get("/api/observatory/saved", headers=a).json() == []
+    # deleting again → 404 (idempotent surface, honest not-found)
+    assert client.delete("/api/observatory/saved/run-123", headers=a).status_code == 404
+
+
+def test_get_missing_saved_is_404(client):
+    assert client.get("/api/observatory/saved/ghost", headers=_auth("user-A")).status_code == 404
+    assert client.get("/api/observatory/saved/ghost/integrity",
+                      headers=_auth("user-A")).status_code == 404
+    assert client.get("/api/observatory/saved/ghost/export",
+                      headers=_auth("user-A")).status_code == 404
+    assert client.post("/api/observatory/saved/ghost/rerun",
+                       headers=_auth("user-A")).status_code == 404
+
+
+def test_ownership_isolation_user_b_cannot_touch_user_a(client):
+    # user-A saves a run.
+    assert client.post("/api/observatory/experiments/run-123/save",
+                       headers=_auth("user-A")).status_code == 200
+    b = _auth("user-B")
+    # user-B's list is empty — never sees user-A's saved run.
+    assert client.get("/api/observatory/saved", headers=b).json() == []
+    # user-B cannot read, export, verify, rerun, or delete user-A's run → 404 (not 403-leak).
+    assert client.get("/api/observatory/saved/run-123", headers=b).status_code == 404
+    assert client.get("/api/observatory/saved/run-123/export", headers=b).status_code == 404
+    assert client.get("/api/observatory/saved/run-123/integrity", headers=b).status_code == 404
+    assert client.post("/api/observatory/saved/run-123/rerun", headers=b).status_code == 404
+    assert client.delete("/api/observatory/saved/run-123", headers=b).status_code == 404
+    # user-A's run is still intact after user-B's attempts.
+    assert client.get("/api/observatory/saved/run-123", headers=_auth("user-A")).status_code == 200
+
+
+def test_saved_list_empty_without_adapter():
+    # Even with no ATLAS adapter, the saved store is still available: an empty list, not an error
+    # (replay/list read ONLY from GLACIAL's store and never touch ATLAS).
+    c = _make_client(with_adapter=False)
+    r = c.get("/api/observatory/saved", headers=_auth("user-A"))
+    assert r.status_code == 200
+    assert r.json() == []
+
+
+def test_save_without_adapter_is_honest_unavailable():
+    # Save DOES need ATLAS (it fetches the authoritative record) → honest 'unavailable' when the
+    # adapter is absent, never a fabricated save.
+    c = _make_client(with_adapter=False)
+    r = c.post("/api/observatory/experiments/run-123/save", headers=_auth("user-A"))
+    assert r.status_code == 200
+    assert r.json()["state"] == "unavailable"

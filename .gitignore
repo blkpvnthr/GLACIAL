@@ -28,3 +28,9 @@ supabase/.temp/
 # Build / coverage
 coverage/
 target/
+
+# Local durable state (owner-scoped Observatory saved-experiment SQLite store)
+state/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

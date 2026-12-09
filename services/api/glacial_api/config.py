@@ -27,6 +27,10 @@ class Settings:
     # NEVER exposed to the browser — the browser drives experiments through this backend).
     atlas_base_url: str = "http://127.0.0.1:8099"
     atlas_api_token: str = "dev"
+    # Durable, owner-scoped persistence for saved Observatory experiments (server-side only).
+    # ATLAS's run store is in-memory; GLACIAL persists the authoritative RunRecord here so a
+    # user's saved experiments survive a browser reload AND an ATLAS restart.
+    observatory_db_path: str = "./state/observatory.sqlite"
     # M1 safety rails.
     read_only: bool = True             # M1 is strictly read-only (no writes)
     fixture_mode: bool = False         # serve recorded gateway fixtures (M1 verification)
@@ -57,6 +61,7 @@ def load_settings(env: Optional[dict] = None) -> Settings:
         cengine_gateway_base_url=e.get("GLACIAL_CENGINE_GATEWAY_URL", ""),
         atlas_base_url=e.get("ATLAS_BASE_URL", "http://127.0.0.1:8099"),
         atlas_api_token=e.get("ATLAS_API_TOKEN", "dev"),
+        observatory_db_path=e.get("GLACIAL_OBSERVATORY_DB", "./state/observatory.sqlite"),
         read_only=e.get("GLACIAL_READ_ONLY", "1").lower() not in {"0", "false", "no"},
         fixture_mode=e.get("GLACIAL_FIXTURE_MODE", "").lower() in {"1", "true", "yes"},
         dev_allow_anon=e.get("GLACIAL_DEV_ALLOW_ANON", "").lower() in {"1", "true", "yes"},

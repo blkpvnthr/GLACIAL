@@ -230,6 +230,34 @@ export interface ObservatoryTelemetry {
   hardware: Record<string, unknown> | null
 }
 
+// ─── durable, owner-scoped saved experiments (GLACIAL persistence; survives ATLAS restart) ──
+/**
+ * A summary row of a saved experiment, as returned by `GET /saved` and `POST .../save`. Every
+ * field is the genuine value GLACIAL extracted from the ATLAS-fetched RunRecord at save time —
+ * never fabricated. The full replay source is fetched separately via `GET /saved/{run_id}`.
+ */
+export interface SavedExperimentSummary {
+  run_id: string
+  algorithm: string | null
+  qubits: number | null
+  evidence_hash: string | null
+  created_ms: number | null
+  status: RunStatus | string | null
+  kind: string | null
+}
+
+/** Result of `GET /saved/{run_id}/integrity` — the stored record is intact + carries its hash. */
+export interface SavedIntegrity {
+  ok: boolean
+  run_id: string
+  evidence_hash: string | null
+  embedded_evidence_hash?: string | null
+  well_formed?: boolean
+  evidence_hash_matches?: boolean
+  content_sha256?: string
+  detail?: string
+}
+
 // ─── GLACIAL honest envelope (mirrors trading Envelope: ok/stale/unavailable) ───────────
 export type DataState = 'ok' | 'stale' | 'unavailable'
 export interface Envelope<T> {

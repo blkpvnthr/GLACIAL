@@ -15,12 +15,14 @@
  * Playback is purely client-side and NEVER affects computation. Bundled sample runs are GENUINE
  * captured ATLAS records, always labelled — never fabricated.
  */
-import { useEffect, useRef, useState } from 'react'
-import { observatoryApi } from '../api/client'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { fetchSavedExport, observatoryApi } from '../api/client'
 import { isTerminal } from '../api/types'
 import type {
-  ExperimentRequest, LayerView, ObservatoryMode, RunRecord, RunStatus, StateView,
+  ExperimentRequest, LayerView, ObservatoryMode, RunRecord, RunStatus,
+  SavedExperimentSummary, StateView,
 } from '../api/types'
+import { savedSummaryTitle } from '../savedLogic'
 import { useObservatory } from '../store'
 import { useObservatoryStream } from '../api/useObservatoryStream'
 import { isLiveResolved } from '../api/streamLogic'
@@ -129,7 +131,161 @@ function StateInspector({ state, nQubits, label, selectedBasis }: {
   )
 }
 
-function ExperimentHistory({ activeId, onLoad }: { activeId: string | null; onLoad: (r: RunRecord, src: Source) => void }) {
+interface HistoryProps {
+  activeId: string | null
+  onLoad: (r: RunRecord, src: Source) => void
+  // currently-loaded run (for the "Save" action)
+  currentRecord: RunRecord | null
+  currentSource: Source
+  currentMode: ObservatoryMode
+  // saved-row actions
+  onReplaySaved: (r: RunRecord) => void
+  onEnterLive: (runId: string, req: ExperimentRequest | null, status?: RunStatus) => void
+}
+
+/**
+ * Owner-scoped SAVED experiments: GLACIAL persists the authoritative RunRecord a user kept, so
+ * Replay works after a browser reload AND after an ATLAS restart (the record comes from GLACIAL's
+ * store, not ATLAS). Export reads the same stored record; Rerun re-submits the STORED request to
+ * ATLAS as a NEW live run; Delete removes it. Nothing here is fabricated.
+ */
+function SavedExperiments({ currentRecord, currentSource, currentMode, onReplaySaved, onEnterLive }: {
+  currentRecord: RunRecord | null
+  currentSource: Source
+  currentMode: ObservatoryMode
+  onReplaySaved: (r: RunRecord) => void
+  onEnterLive: (runId: string, req: ExperimentRequest | null, status?: RunStatus) => void
+}) {
+  const [saved, setSaved] = useState<SavedExperimentSummary[]>([])
+  const [savedErr, setSavedErr] = useState<string | null>(null)
+  const [q, setQ] = useState('')
+  const [busy, setBusy] = useState<string | null>(null) // run_id being mutated, or 'save'
+  const [notice, setNotice] = useState<string | null>(null)
+
+  const reloadSaved = useCallback(async (query: string) => {
+    try {
+      const list = await observatoryApi.listSaved(query.trim() || undefined)
+      setSaved(Array.isArray(list) ? list : []) // defensive: honest envelope ⇒ not an array
+      setSavedErr(Array.isArray(list) ? null : 'saved history unavailable')
+    } catch (e) {
+      setSaved([])
+      setSavedErr(e instanceof Error ? e.message : 'saved history unavailable')
+    }
+  }, [])
+
+  // Initial load + debounced reload as the search query changes (server does the q filter).
+  useEffect(() => {
+    const t = window.setTimeout(() => void reloadSaved(q), 250)
+    return () => window.clearTimeout(t)
+  }, [q, reloadSaved])
+
+  // Save is only meaningful for an ATLAS-sourced run (the backend fetches it from ATLAS by id);
+  // bundled fixtures are not known to ATLAS, so Save is disabled for them (no misleading failure).
+  const runId = currentRecord?.run_id ?? null
+  const canSave = !!runId && currentSource !== 'fixture' && currentMode !== 'live_execution'
+
+  const saveCurrent = async () => {
+    if (!runId) return
+    setBusy('save'); setNotice(null)
+    try {
+      const s = await observatoryApi.saveExperiment(runId)
+      setNotice(s?.run_id ? `Saved ${s.run_id}` : 'Saved')
+      await reloadSaved(q)
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : 'save failed')
+    } finally { setBusy(null) }
+  }
+  const replay = async (id: string) => {
+    setBusy(id); setNotice(null)
+    try { onReplaySaved(await observatoryApi.getSaved(id)) }
+    catch (e) { setNotice(e instanceof Error ? e.message : 'replay load failed') }
+    finally { setBusy(null) }
+  }
+  const rerun = async (s: SavedExperimentSummary) => {
+    setBusy(s.run_id); setNotice(null)
+    try {
+      const rec = await observatoryApi.rerunSaved(s.run_id)
+      onEnterLive(rec.run_id, { algorithm: s.algorithm ?? '', qubits: s.qubits ?? 0 }, rec.status)
+    } catch (e) { setNotice(e instanceof Error ? e.message : 'rerun failed') }
+    finally { setBusy(null) }
+  }
+  const remove = async (id: string) => {
+    setBusy(id); setNotice(null)
+    try { await observatoryApi.deleteSaved(id); await reloadSaved(q) }
+    catch (e) { setNotice(e instanceof Error ? e.message : 'delete failed') }
+    finally { setBusy(null) }
+  }
+  const exportOne = async (id: string) => {
+    setBusy(id); setNotice(null)
+    try {
+      const { filename, text } = await fetchSavedExport(id)
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+      const a = document.createElement('a')
+      a.href = url; a.download = filename
+      document.body.appendChild(a); a.click(); a.remove()
+      URL.revokeObjectURL(url)
+    } catch (e) { setNotice(e instanceof Error ? e.message : 'export failed') }
+    finally { setBusy(null) }
+  }
+
+  return (
+    <>
+      <div className="obs-saved__head">
+        <span className="obs-saved__head-title">Saved experiments (yours · persisted)</span>
+        <DataStateBadge state={savedErr ? 'unavailable' : saved.length ? 'ok' : 'stale'}
+          detail={savedErr ?? 'persisted in GLACIAL — survives an ATLAS restart'} />
+        <button className="cengine-btn obs-btn--mini" style={{ marginLeft: 'auto' }}
+          onClick={saveCurrent} disabled={!canSave || busy === 'save'}
+          title={canSave ? `Save ${runId} for replay` : 'Load a live/historical ATLAS run to save it'}>
+          {busy === 'save' ? 'Saving…' : 'Save current run'}
+        </button>
+      </div>
+      <input className="cengine-input obs-saved__search" placeholder="Filter saved by algorithm or run id…"
+        value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter saved experiments" />
+      {notice && <div className="obs-saved__notice">{notice}</div>}
+      {savedErr && (
+        <div style={{ fontSize: 11, color: 'var(--text-muted)', padding: '4px 0' }}>
+          Saved history unavailable (not fabricated).
+        </div>
+      )}
+      {!savedErr && saved.length === 0 && (
+        <div style={{ fontSize: 11, color: 'var(--text-muted)', padding: '4px 0' }}>
+          {q.trim() ? 'No saved experiments match.' : 'No saved experiments yet — load a live or historical run and press “Save current run”.'}
+        </div>
+      )}
+      {saved.map((s) => (
+        <div key={s.run_id} className="obs-history__row obs-saved__row">
+          <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: '1 1 160px' }}>
+            <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {savedSummaryTitle(s)}
+            </span>
+            <span className="muted" style={{ fontSize: 10, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {s.run_id}{s.evidence_hash ? ' · evidence ✓' : ''}
+            </span>
+          </span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {s.status && (
+              <Pill tone={s.status === 'completed' ? 'ok' : isTerminal(s.status as RunStatus) ? 'down' : 'stale'}>{s.status}</Pill>
+            )}
+            <span className="obs-saved__actions">
+              <button className="cengine-btn obs-btn--mini" disabled={busy === s.run_id}
+                onClick={() => void replay(s.run_id)} title="Replay the stored record (no ATLAS)">Replay</button>
+              <button className="cengine-btn obs-btn--mini" disabled={busy === s.run_id}
+                onClick={() => void exportOne(s.run_id)} title="Download the stored record as JSON">Export</button>
+              <button className="cengine-btn obs-btn--mini" disabled={busy === s.run_id}
+                onClick={() => void rerun(s)} title="Re-submit the stored request to ATLAS as a new run">Rerun</button>
+              <button className="cengine-btn obs-btn--mini obs-btn--danger" disabled={busy === s.run_id}
+                onClick={() => void remove(s.run_id)} title="Delete this saved experiment">Delete</button>
+            </span>
+          </span>
+        </div>
+      ))}
+    </>
+  )
+}
+
+function ExperimentHistory({ activeId, onLoad, currentRecord, currentSource, currentMode,
+                             onReplaySaved, onEnterLive }: HistoryProps) {
   const runsRes = usePolling((s) => observatoryApi.listRuns(20, s), [], 20000)
   // Defensive: the contract is a flat RunRecord[]; never crash the page on a shape surprise.
   const live = Array.isArray(runsRes.data) ? runsRes.data : []
@@ -167,6 +323,8 @@ function ExperimentHistory({ activeId, onLoad }: { activeId: string | null; onLo
           <Pill tone={r.status === 'completed' ? 'ok' : isTerminal(r.status) ? 'down' : 'stale'}>{r.status}</Pill>
         </button>
       ))}
+      <SavedExperiments currentRecord={currentRecord} currentSource={currentSource}
+        currentMode={currentMode} onReplaySaved={onReplaySaved} onEnterLive={onEnterLive} />
     </Card>
   )
 }
@@ -243,6 +401,22 @@ export default function QuantumObservatoryPage() {
     }
   }
 
+  // Enter live_execution for a run and OPEN THE STREAM IMMEDIATELY (before any event is missed).
+  // Shared by fresh submits AND by "Rerun" of a saved experiment (which already re-submitted the
+  // stored request to ATLAS and hands us the NEW run_id).
+  const enterLive = (runId: string, req: ExperimentRequest | null, status?: RunStatus) => {
+    setSubmitError(null)
+    finalizingRef.current = false
+    setRecord(null)          // the live view supersedes any prior recorded run
+    setSource('live')
+    setLiveReq(req)
+    setMode('live_execution')
+    setLiveRunId(runId)
+    setSubmitting(true)
+    // Rare: ATLAS returned a terminal status synchronously → go straight to recorded fetch.
+    if (status && isTerminal(status)) void finalizeLive(runId)
+  }
+
   // Drive the transition off the live lifecycle (status/completed/error events).
   useEffect(() => {
     if (mode !== 'live_execution' || !liveRunId) return
@@ -256,14 +430,7 @@ export default function QuantumObservatoryPage() {
     finalizingRef.current = false
     try {
       const rec = await observatoryApi.submitExperiment(req)
-      // Enter live_execution and OPEN THE STREAM IMMEDIATELY (before any event could be missed).
-      setRecord(null)          // the live view supersedes any prior recorded run
-      setSource('live')
-      setLiveReq(req)
-      setMode('live_execution')
-      setLiveRunId(rec.run_id)
-      // Rare: ATLAS returned a terminal status synchronously → go straight to recorded fetch.
-      if (isTerminal(rec.status)) void finalizeLive(rec.run_id)
+      enterLive(rec.run_id, req, rec.status)
     } catch (e) {
       setSubmitError(e instanceof Error ? e.message : 'experiment submission failed')
       setSubmitting(false)
@@ -364,7 +531,15 @@ export default function QuantumObservatoryPage() {
         <ConvergencePanel result={result} liveTrajectory={liveMode ? stream.trajectory : undefined} />
         <VerificationPanel result={result} />
       </div>
-      <ExperimentHistory activeId={(liveMode ? liveRunId : record?.run_id) ?? null} onLoad={loadFromHistory} />
+      <ExperimentHistory
+        activeId={(liveMode ? liveRunId : record?.run_id) ?? null}
+        onLoad={loadFromHistory}
+        currentRecord={record}
+        currentSource={source}
+        currentMode={mode}
+        onReplaySaved={(r) => loadFromHistory(r, 'live')}
+        onEnterLive={enterLive}
+      />
     </>
   )
 }

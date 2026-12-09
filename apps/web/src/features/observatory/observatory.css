@@ -112,5 +112,17 @@
 .cengine .obs-history__row--active { border-color: var(--accent); box-shadow: inset 2px 0 0 var(--accent); }
 .cengine .obs-history__row:last-child { margin-bottom: 0; }
 
+/* ---- saved experiments (durable, owner-scoped persistence) ---- */
+.cengine .obs-saved__head { display: flex; align-items: center; gap: 8px; margin: 12px 0 6px; }
+.cengine .obs-saved__head-title {
+  font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted);
+}
+.cengine .obs-saved__search { margin-bottom: 8px; }
+.cengine .obs-saved__row { cursor: default; flex-wrap: wrap; }
+.cengine .obs-saved__actions { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.cengine .obs-btn--mini { font-size: 10.5px; padding: 3px 7px; border-radius: 5px; }
+.cengine .obs-btn--danger:hover { border-color: var(--negative); color: var(--negative); }
+.cengine .obs-saved__notice { font-size: 10.5px; color: var(--text-secondary); margin-bottom: 6px; }
+
 .cengine .obs-split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-lg); align-items: start; }
 @media (max-width: 1024px) { .cengine .obs-split { grid-template-columns: 1fr; } }
