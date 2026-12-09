@@ -1,0 +1,12 @@
+# Playwright — generated run artifacts (never commit)
+/playwright-report/
+/test-results/
+/blob-report/
+/playwright/.cache/
+
+# Playwright browser binaries, if ever installed inside the repo
+.cache/ms-playwright/
+
+# NOTE: the committed E2E suite and its screenshot evidence are intentionally KEPT:
+#   e2e/**            (specs + e2e/README.md)
+#   e2e/__screenshots__/*.png
