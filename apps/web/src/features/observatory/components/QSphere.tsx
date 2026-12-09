@@ -14,8 +14,7 @@ import { Canvas, type ThreeEvent } from '@react-three/fiber'
 import { Html, Line, OrbitControls } from '@react-three/drei'
 import { type ComponentRef, type RefObject, useMemo, useRef, useState } from 'react'
 import type { StateView } from '../api/types'
-import { ket, phaseColor, phaseOf, probabilityOf, qSphereLayout } from '../api/quantum'
-import { isStateTruncated } from '../logic'
+import { ket, phaseColor, phaseOf, probabilityOf, qSphereLayout, qSphereLayoutFor } from '../api/quantum'
 
 type Controls = ComponentRef<typeof OrbitControls>
 
@@ -38,25 +37,33 @@ function nodeRadius(prob: number): number {
   return 0.1 + 0.4 * Math.sqrt(Math.max(0, Math.min(1, prob)))
 }
 
-function buildNodes(state: StateView, nQubits: number): { nodes: SphereNode[]; populated: number; capped: boolean } {
-  const layout = qSphereLayout(nQubits)
-  const dim = 1 << nQubits
+interface BuiltNodes { nodes: SphereNode[]; populated: number; capped: boolean; topk: boolean; omittedMass: number }
+
+function buildNodes(state: StateView, nQubits: number): BuiltNodes {
+  // Top-k mode (ATLAS resource-aware truncation): amplitudes hold only the retained states and
+  // basis_indices gives their GLOBAL basis index. Otherwise the arrays are the full statevector
+  // indexed 0..2^n. Both render only genuine amplitudes — nothing is fabricated or renormalized.
+  const topk = (state.basis_indices?.length ?? 0) > 0
+  const pairs: Array<{ g: number; a: number }> = topk
+    ? state.basis_indices!.map((g, a) => ({ g, a }))
+    : Array.from({ length: 1 << nQubits }, (_, i) => ({ g: i, a: i }))
+  const posByIndex = topk
+    ? new Map(qSphereLayoutFor(state.basis_indices!, nQubits).map((n) => [n.index, n]))
+    : null
+  const layout = topk ? null : qSphereLayout(nQubits)
+
   const all: SphereNode[] = []
-  for (let i = 0; i < dim; i++) {
-    const amp = state.amplitudes[i] ?? [0, 0]
-    const prob = state.probabilities[i] ?? probabilityOf(amp)
+  for (const { g, a } of pairs) {
+    const amp = state.amplitudes[a] ?? [0, 0]
+    const prob = state.probabilities[a] ?? probabilityOf(amp)
     if (prob <= PROB_EPS) continue
-    const phase = state.phases[i] ?? phaseOf(amp)
-    const l = layout[i]
+    const phase = state.phases[a] ?? phaseOf(amp)
+    const l = topk ? posByIndex!.get(g)! : layout![g]
     all.push({
-      index: i,
+      index: g,
       pos: [l.x * DISPLAY_R, l.y * DISPLAY_R, l.z * DISPLAY_R],
-      prob,
-      phase,
-      re: amp[0],
-      im: amp[1],
-      color: phaseColor(phase),
-      radius: nodeRadius(prob),
+      prob, phase, re: amp[0], im: amp[1],
+      color: phaseColor(phase), radius: nodeRadius(prob),
     })
   }
   const populated = all.length
@@ -66,7 +73,7 @@ function buildNodes(state: StateView, nQubits: number): { nodes: SphereNode[]; p
     nodes = [...all].sort((a, b) => b.prob - a.prob).slice(0, MAX_NODES)
     capped = true
   }
-  return { nodes, populated, capped }
+  return { nodes, populated, capped, topk, omittedMass: state.omitted_probability_mass ?? 0 }
 }
 
 function circlePoints(y: number, radius: number, segments = 64): [number, number, number][] {
@@ -173,10 +180,13 @@ export function QSphere({ state, nQubits, label, selectedBasis, onSelect }: {
 }) {
   const controlsRef = useRef<Controls>(null)
   const hasState = state != null
-  const truncated = hasState && isStateTruncated(state)
+  // Only a truncated state with NO retained amplitudes is unrenderable; a top-k truncated state
+  // (ATLAS resource-aware mode) DOES carry its retained highest-probability basis states.
+  const emptyTruncated = hasState && state!.truncated && state!.amplitudes.length === 0
   const built = useMemo(
-    () => (!truncated && state ? buildNodes(state, nQubits) : { nodes: [], populated: 0, capped: false }),
-    [state, nQubits, truncated],
+    () => (hasState && !emptyTruncated ? buildNodes(state!, nQubits)
+      : { nodes: [], populated: 0, capped: false, topk: false, omittedMass: 0 }),
+    [state, nQubits, hasState, emptyTruncated],
   )
   const selected = selectedBasis != null ? built.nodes.find((n) => n.index === selectedBasis) ?? null : null
 
@@ -185,7 +195,7 @@ export function QSphere({ state, nQubits, label, selectedBasis, onSelect }: {
       <div className="obs-qsphere__overlay obs-qsphere__overlay--top">
         <span className="obs-qsphere__caption">{label ?? 'quantum state'}</span>
         <button className="cengine-btn" style={{ padding: '4px 8px', fontSize: 11 }}
-          onClick={() => controlsRef.current?.reset()} disabled={truncated || built.nodes.length === 0}>Reset camera</button>
+          onClick={() => controlsRef.current?.reset()} disabled={emptyTruncated || built.nodes.length === 0}>Reset camera</button>
       </div>
 
       {!hasState ? (
@@ -194,9 +204,9 @@ export function QSphere({ state, nQubits, label, selectedBasis, onSelect }: {
           <span className="muted">This run produced no statevector (it may have failed, been cancelled, or be a
             non-state workload). Nothing is fabricated here.</span>
         </div>
-      ) : truncated ? (
+      ) : emptyTruncated ? (
         <div className="obs-qsphere__notice">
-          <strong>State truncated by ATLAS (n&gt;12 qubits) — full statevector not transmitted.</strong>
+          <strong>State truncated by ATLAS — no retained amplitudes transmitted.</strong>
           <span className="muted">No nodes are rendered: the Observatory never fabricates amplitudes it did not receive.
             Inspect the measurement distribution and verification below instead.</span>
         </div>
@@ -244,9 +254,11 @@ export function QSphere({ state, nQubits, label, selectedBasis, onSelect }: {
             </div>
           )}
 
-          {built.capped && (
+          {(built.topk || built.capped) && (
             <div className="obs-qsphere__overlay obs-qsphere__overlay--capped muted">
-              showing top {MAX_NODES} of {built.populated} populated basis states (render cap — not fabricated)
+              {built.topk
+                ? `resource-aware top-${built.nodes.length} retained states · ${(built.omittedMass * 100).toFixed(2)}% probability mass omitted (not renormalized)`
+                : `showing top ${MAX_NODES} of ${built.populated} populated basis states (render cap — not fabricated)`}
             </div>
           )}
         </>

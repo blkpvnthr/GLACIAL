@@ -52,10 +52,14 @@ export interface CircuitView {
 
 // ─── quantum state (per-layer + final) ─────────────────────────────────────────────────
 export interface StateView {
-  amplitudes: Array<[number, number]> // [re, im] per basis state; [] when truncated
-  probabilities: number[]             // |amp|^2 per basis state; [] when truncated
-  phases: number[]                    // arg(amp) in radians; [] when truncated
+  amplitudes: Array<[number, number]> // [re, im] per retained basis state
+  probabilities: number[]             // |amp|^2 per retained basis state
+  phases: number[]                    // arg(amp) in radians per retained basis state
   truncated: boolean
+  // Resource-aware top-k (ATLAS WS3): when truncated, the arrays above hold only the retained
+  // highest-probability states and basis_indices gives their GLOBAL basis index (same order).
+  basis_indices?: number[]
+  omitted_probability_mass?: number   // 1 − Σ(retained); states are NEVER renormalized
 }
 export interface LayerView extends StateView {
   index: number

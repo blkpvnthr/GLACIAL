@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   basisBits, ket, magnitude, phaseOf, probabilityOf, phaseToHue, qSphereLayout,
-  classifyExecutionMode, hammingWeight,
+  qSphereLayoutFor, classifyExecutionMode, hammingWeight,
 } from './quantum'
 import type { RunResult } from './types'
 
@@ -64,6 +64,23 @@ describe('Q-sphere layout convention (latitude by Hamming weight)', () => {
     // but distinct longitudes (not all the same point)
     const same = nodes[1].x === nodes[2].x && nodes[1].z === nodes[2].z
     expect(same).toBe(false)
+  })
+})
+
+describe('top-k layout for truncated large states (no 2^n allocation)', () => {
+  it('places a retained GHZ pair (|0…0⟩, |1…1⟩) at the poles for n=14', () => {
+    const nodes = qSphereLayoutFor([0, 16383], 14) // 16383 = 2^14 - 1
+    expect(nodes).toHaveLength(2)
+    const byIdx = Object.fromEntries(nodes.map((n) => [n.index, n]))
+    expect(byIdx[0].y).toBeCloseTo(1, 5)      // weight 0 → north pole
+    expect(byIdx[16383].y).toBeCloseTo(-1, 5) // weight 14 → south pole
+    for (const n of nodes) expect(Math.hypot(n.x, n.y, n.z)).toBeCloseTo(1, 5)
+  })
+  it('spreads equal-weight retained states to distinct longitudes', () => {
+    const nodes = qSphereLayoutFor([1, 2, 4], 14) // three weight-1 states
+    expect(nodes.every((n) => Math.abs(n.y - nodes[0].y) < 1e-9)).toBe(true)
+    const distinct = new Set(nodes.map((n) => `${n.x.toFixed(4)},${n.z.toFixed(4)}`))
+    expect(distinct.size).toBe(3)
   })
 })
 

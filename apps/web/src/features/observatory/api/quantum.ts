@@ -88,6 +88,33 @@ export function qSphereLayout(nQubits: number): QSphereNode[] {
 }
 
 /**
+ * Lay out a SPECIFIC set of basis indices (resource-aware top-k truncated states) using the same
+ * latitude-by-Hamming-weight convention as {@link qSphereLayout}, WITHOUT allocating 2^n nodes.
+ * Longitude is spread within the provided indices that share a Hamming weight. Used when ATLAS
+ * returns only the retained highest-probability states for n > 12 qubits.
+ */
+export function qSphereLayoutFor(indices: number[], nQubits: number): QSphereNode[] {
+  const byWeight = new Map<number, number[]>()
+  for (const idx of indices) {
+    const w = hammingWeight(idx)
+    const ring = byWeight.get(w)
+    if (ring) ring.push(idx)
+    else byWeight.set(w, [idx])
+  }
+  const nodes: QSphereNode[] = []
+  for (const [w, ring] of byWeight) {
+    const theta = nQubits === 0 ? 0 : (Math.PI * w) / nQubits
+    const y = Math.cos(theta)
+    const r = Math.sin(theta)
+    ring.forEach((idx, j) => {
+      const phi = ring.length > 1 ? (2 * Math.PI * j) / ring.length + ((w % 2) * Math.PI) / ring.length : 0
+      nodes.push({ index: idx, weight: w, x: r * Math.cos(phi), y, z: r * Math.sin(phi) })
+    })
+  }
+  return nodes
+}
+
+/**
  * Classify how the observable information was produced, so the UI adapts honestly and never
  * shows a Q-sphere of invented amplitudes when only non-state data exists (directive §13).
  */

@@ -26,7 +26,11 @@ export function AlgorithmSelector({ onSubmit, submitting, error }: {
   const live = caps != null
 
   const algos = useMemo(() => (caps?.algorithms?.map((a) => a.id) ?? FALLBACK_ALGOS), [caps])
-  const backends = useMemo(() => (caps?.backends?.filter((b) => b.enabled !== false).map((b) => b.id) ?? FALLBACK_BACKENDS), [caps])
+  // Only ever offer enabled, LOCAL-FREE simulators — never a physical/billable backend
+  // (zero-paid-providers, defense in depth: the backend adapter + ATLAS also fail closed on cost).
+  const backends = useMemo(() =>
+    (caps?.backends?.filter((b) => b.enabled !== false && b.cost_class === 'local_free').map((b) => b.id)
+      ?? FALLBACK_BACKENDS), [caps])
   const reps = useMemo(() => (caps?.representations?.map((r) => r.id) ?? FALLBACK_REPS), [caps])
 
   const [algorithm, setAlgorithm] = useState('ghz')
