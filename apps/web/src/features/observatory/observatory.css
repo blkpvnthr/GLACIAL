@@ -166,3 +166,17 @@
 .cengine .obs-opt__constraint { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
 .cengine .obs-opt__errors { background: var(--surface); border: 1px solid var(--negative); border-radius: 6px; padding: 6px 8px; }
 .cengine .obs-opt__errors > div { padding: 1px 0; }
+
+/* ---- comparative benchmark ---- */
+.cengine .obs-bench__chip {
+  display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-secondary);
+  background: var(--surface); border: 1px solid var(--divider); border-radius: 6px; padding: 3px 8px; cursor: pointer;
+}
+.cengine .obs-bench__table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.cengine .obs-bench__table th {
+  text-align: left; font-size: 9.5px; text-transform: uppercase; letter-spacing: .04em;
+  color: var(--text-muted); padding: 4px 8px; border-bottom: 1px solid var(--divider); white-space: nowrap;
+}
+.cengine .obs-bench__table td { padding: 5px 8px; border-bottom: 1px solid var(--divider); white-space: nowrap; }
+.cengine .obs-bench__row--best { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.cengine .obs-bench__best { color: var(--accent); font-weight: 700; font-size: 10px; }

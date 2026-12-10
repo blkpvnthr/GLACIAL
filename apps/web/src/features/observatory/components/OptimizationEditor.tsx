@@ -54,9 +54,11 @@ function Field({ id, label, children }: { id: string; label: string; children: R
   )
 }
 
-export function OptimizationEditor({ onSubmit, submitting, error }: {
+export function OptimizationEditor({ onSubmit, onBenchmark, submitting, benchmarking, error }: {
   onSubmit: (req: OptimizationRequest) => void
+  onBenchmark?: (req: OptimizationRequest, algorithms: string[]) => void
   submitting: boolean
+  benchmarking?: boolean
   error: string | null
 }) {
   const capsRes = usePolling((s) => observatoryApi.optimizeCapabilities(s), [], 60000)
@@ -64,9 +66,12 @@ export function OptimizationEditor({ onSubmit, submitting, error }: {
   const live = caps != null
 
   const [form, setForm] = useState<OptimizationForm>(emptyForm())
+  const [benchSel, setBenchSel] = useState<Set<string>>(() => new Set(['exact', 'qaoa_gradient']))
   const set = <K extends keyof OptimizationForm>(k: K, v: OptimizationForm[K]) =>
     setForm((f) => ({ ...f, [k]: v }))
   const applyExample = (patch: Partial<OptimizationForm>) => setForm((f) => ({ ...f, ...patch }))
+  const toggleBench = (a: string) =>
+    setBenchSel((s) => { const n = new Set(s); n.has(a) ? n.delete(a) : n.add(a); return n })
 
   const algos = useMemo(() => algorithmOptions(caps), [caps])
   const kinds = useMemo(() => caps?.kinds ?? ['feature_selection', 'multi_objective', 'constrained_allocation'], [caps])
@@ -245,6 +250,29 @@ export function OptimizationEditor({ onSubmit, submitting, error }: {
           title={canSubmit ? 'Submit this problem to ATLAS' : 'Fix the validation errors first'}>
           {submitting ? 'Submitting…' : 'Submit to ATLAS'}
         </button>
+
+        {/* comparative benchmarking: run the SAME problem through several algorithms */}
+        {onBenchmark && (
+          <details className="obs-opt__bench">
+            <summary style={{ fontSize: 11, color: 'var(--text-secondary)', cursor: 'pointer' }}>
+              Compare algorithms (same problem)
+            </summary>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '8px 0' }}>
+              {algos.filter((a) => a !== 'auto').map((a) => (
+                <label key={a} className="obs-bench__chip">
+                  <input type="checkbox" checked={benchSel.has(a)} onChange={() => toggleBench(a)} />
+                  {a}
+                </label>
+              ))}
+            </div>
+            <button className="cengine-btn" style={{ width: '100%' }}
+              disabled={!build.request || benchSel.size < 2 || !!benchmarking}
+              onClick={() => { if (build.request) onBenchmark(build.request, [...benchSel]) }}
+              title={benchSel.size < 2 ? 'Select at least two algorithms' : 'Benchmark the selected algorithms on this problem'}>
+              {benchmarking ? 'Benchmarking…' : `Benchmark ${benchSel.size} algorithms`}
+            </button>
+          </details>
+        )}
       </div>
     </Card>
   )

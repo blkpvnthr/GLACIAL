@@ -44,6 +44,11 @@ import { PlaybackControls } from '../components/PlaybackControls'
 import { AlgorithmSelector } from '../components/AlgorithmSelector'
 import { OptimizationEditor } from '../components/OptimizationEditor'
 import { OptimizationVisualization } from '../components/OptimizationVisualization'
+import { ComparativeBenchmark } from '../components/ComparativeBenchmark'
+import {
+  benchmarkRequests, outcomeFromRecord, senseOfRequest, summarizeComparison,
+  type BenchmarkOutcome, type ComparisonSummary,
+} from '../compareLogic'
 import '../observatory.css'
 
 type Source = 'fixture' | 'live'
@@ -353,6 +358,9 @@ export default function QuantumObservatoryPage() {
   const [liveRunId, setLiveRunId] = useState<string | null>(null)
   const [liveReq, setLiveReq] = useState<ExperimentRequest | null>(null)
   const [liveKind, setLiveKind] = useState<LiveKind>('experiment')
+  const [benchmarking, setBenchmarking] = useState(false)
+  const [benchSummary, setBenchSummary] = useState<ComparisonSummary | null>(null)
+  const [benchLabel, setBenchLabel] = useState('')
   const finalizingRef = useRef(false)
 
   // Subscribe to the backend WS proxy the moment there is a live run (buffer-replay → no missed
@@ -463,6 +471,41 @@ export default function QuantumObservatoryPage() {
     }
   }
 
+  // Comparative benchmarking: run the SAME problem through several algorithms and compare genuine
+  // results. Each submission reuses the identical objective/seed/budgets (only the permitted
+  // algorithm differs), so the comparison is meaningful. Results fill in progressively.
+  const pollToTerminal = async (runId: string): Promise<RunRecord> => {
+    let rec = await observatoryApi.getRun(runId)
+    const deadline = Date.now() + 20_000
+    while ((!isTerminal(rec.status) || rec.result == null) && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 500))
+      rec = await observatoryApi.getRun(runId)
+    }
+    return rec
+  }
+
+  const runBenchmark = async (req: OptimizationRequest, algorithms: string[]) => {
+    setBenchmarking(true)
+    setBenchSummary(null)
+    const objType = (req.objective as { type?: string })?.type ?? 'objective'
+    setBenchLabel(`${objType} · seed ${req.seed ?? 'none'}`)
+    const sense = senseOfRequest(req)
+    const requests = benchmarkRequests(req, algorithms)
+    const outcomes: BenchmarkOutcome[] = []
+    for (let i = 0; i < requests.length; i++) {
+      try {
+        const rec = await observatoryApi.submitOptimization(requests[i])
+        const terminal = await pollToTerminal(rec.run_id)
+        outcomes.push(outcomeFromRecord(algorithms[i], terminal, req.seed ?? null))
+      } catch (e) {
+        const stub = outcomeFromRecord(algorithms[i], null, req.seed ?? null)
+        outcomes.push({ ...stub, error: e instanceof Error ? e.message : 'submission failed' })
+      }
+      setBenchSummary(summarizeComparison([...outcomes], sense)) // progressive fill
+    }
+    setBenchmarking(false)
+  }
+
   const liveMode = mode === 'live_execution'
   const result = record?.result ?? null
   const nQubits = result?.n_qubits ?? 0
@@ -550,7 +593,8 @@ export default function QuantumObservatoryPage() {
           </div>
           {submitMode === 'experiment'
             ? <AlgorithmSelector onSubmit={submit} submitting={submitting} error={submitError} />
-            : <OptimizationEditor onSubmit={submitOptimization} submitting={submitting} error={submitError} />}
+            : <OptimizationEditor onSubmit={submitOptimization} onBenchmark={runBenchmark}
+                submitting={submitting} benchmarking={benchmarking} error={submitError} />}
         </div>
 
         {/* center: the dominant Q-sphere — or the optimization workspace for classical workloads */}
@@ -583,6 +627,8 @@ export default function QuantumObservatoryPage() {
         <ConvergencePanel result={result} liveTrajectory={liveMode ? stream.trajectory : undefined} />
         <VerificationPanel result={result} />
       </div>
+      <ComparativeBenchmark summary={benchSummary} problemLabel={benchLabel} running={benchmarking}
+        onClear={() => { setBenchSummary(null); setBenchLabel('') }} />
       <ExperimentHistory
         activeId={(liveMode ? liveRunId : record?.run_id) ?? null}
         onLoad={loadFromHistory}
