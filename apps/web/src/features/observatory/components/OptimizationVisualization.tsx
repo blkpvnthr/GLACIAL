@@ -38,10 +38,17 @@ function solutionText(solution: unknown): string | null {
   } catch { return null }
 }
 
-export function OptimizationVisualization({ result, liveTrajectory, live }: {
+export function OptimizationVisualization({
+  result, liveTrajectory, live, paused, onTogglePause, backendEvents, backendSeq, lifecycle,
+}: {
   result: RunResult | null
   liveTrajectory?: TrajectoryPoint[]
   live?: boolean
+  paused?: boolean
+  onTogglePause?: () => void
+  backendEvents?: number
+  backendSeq?: number | null
+  lifecycle?: string | null
 }) {
   const opt: OptimizationView | null = result?.optimization ?? null
   const usingLive = !!live && !!liveTrajectory && liveTrajectory.length > 0
@@ -60,11 +67,28 @@ export function OptimizationVisualization({ result, liveTrajectory, live }: {
       className="obs-opt__workspace"
       right={
         <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          {usingLive ? <Pill tone="ok">LIVE</Pill> : (opt?.convergence && <Pill tone={convTone}>{opt.convergence}</Pill>)}
+          {live && onTogglePause && (
+            <button className="cengine-btn obs-btn--mini" onClick={onTogglePause}
+              title={paused ? 'Resume the live view (backend keeps computing regardless)' : 'Pause the live view only — ATLAS keeps computing'}>
+              {paused ? 'Resume viz' : 'Pause viz'}
+            </button>
+          )}
+          {usingLive ? <Pill tone={paused ? 'stale' : 'ok'}>{paused ? 'VIZ PAUSED' : 'LIVE'}</Pill>
+            : (opt?.convergence && <Pill tone={convTone}>{opt.convergence}</Pill>)}
           <Pill tone="accent">CLASSICAL · NO QUANTUM STATE</Pill>
         </span>
       }
     >
+      {live && paused && (
+        <div data-testid="opt-viz-paused" style={{ fontSize: 10.5, color: 'var(--text-muted)',
+          background: 'var(--surface)', border: '1px solid var(--divider)', borderRadius: 6, padding: '5px 8px', marginBottom: 8 }}>
+          Visualization paused (client-side only). ATLAS is still computing — backend has received{' '}
+          <span className="num">{backendEvents ?? 0}</span> events
+          {backendSeq != null ? <> · seq <span className="num">{backendSeq}</span></> : null}
+          {lifecycle ? <> · run {lifecycle}</> : null}. Displayed trajectory is frozen at{' '}
+          <span className="num">{trajectory.length}</span> points until you resume.
+        </div>
+      )}
       <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 8 }}>
         {opt?.selected_algorithm ? <strong>{opt.selected_algorithm}</strong> : 'optimization'}
         {opt?.backend ? <> · backend {opt.backend}</> : null}

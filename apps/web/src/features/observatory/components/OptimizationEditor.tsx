@@ -227,6 +227,11 @@ export function OptimizationEditor({ onSubmit, onBenchmark, submitting, benchmar
                 placeholder="unbounded" onChange={(e) => set('memoryMbText', e.target.value)} />
             </Field>
           </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-secondary)', marginTop: 8, cursor: 'pointer' }}>
+            <input type="checkbox" checked={form.streamPaced} onChange={(e) => set('streamPaced', e.target.checked)} />
+            Stream iterations live (paced) — genuine values emitted point-by-point for a long-running,
+            pausable live view
+          </label>
           <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>
             External spend is always $0.00 — enforced by the backend proxy (not editable).
           </div>

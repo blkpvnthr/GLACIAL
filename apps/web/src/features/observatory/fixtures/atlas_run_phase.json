@@ -1,0 +1,180 @@
+{
+  "run_id": "fixture-phase-plus-i-1q",
+  "kind": "experiment",
+  "status": "completed",
+  "request": {
+    "algorithm": "custom",
+    "backend": null,
+    "idempotency_key": null,
+    "params": {
+      "gates": [
+        {
+          "op": "H",
+          "qubits": [
+            0
+          ]
+        },
+        {
+          "op": "S",
+          "qubits": [
+            0
+          ]
+        }
+      ]
+    },
+    "precision": null,
+    "qubits": 1,
+    "record_layers": true,
+    "representation": null,
+    "seed": null,
+    "shots": null
+  },
+  "created_ms": 1796866410696,
+  "updated_ms": 1796866410696,
+  "started_ms": 1796866410696,
+  "completed_ms": 1796866410696,
+  "error": null,
+  "result": {
+    "n_qubits": 1,
+    "circuit": {
+      "n_qubits": 1,
+      "gates": [
+        {
+          "op": "H",
+          "qubits": [
+            0
+          ],
+          "params": []
+        },
+        {
+          "op": "S",
+          "qubits": [
+            0
+          ],
+          "params": []
+        }
+      ]
+    },
+    "requested_backend": "native",
+    "selected_backend": "rust.statevector",
+    "executing_backend": "rust.statevector",
+    "requested_representation": "exact_statevector",
+    "selected_representation": "exact_statevector",
+    "actual_representation": "exact_statevector",
+    "precision": "complex64",
+    "layers": [
+      {
+        "index": 0,
+        "label": "initial |0\u20260\u27e9",
+        "amplitudes": [
+          [
+            1.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.0
+          ]
+        ],
+        "probabilities": [
+          1.0,
+          0.0
+        ],
+        "phases": [
+          0.0,
+          0.0
+        ],
+        "entanglement_entropy": 0.0,
+        "truncated": false
+      },
+      {
+        "index": 1,
+        "label": "after H [0]",
+        "amplitudes": [
+          [
+            0.7071067811865476,
+            0.0
+          ],
+          [
+            0.7071067811865476,
+            0.0
+          ]
+        ],
+        "probabilities": [
+          0.5000000000000001,
+          0.5000000000000001
+        ],
+        "phases": [
+          0.0,
+          0.0
+        ],
+        "entanglement_entropy": 0.0,
+        "truncated": false
+      },
+      {
+        "index": 2,
+        "label": "after S [0]",
+        "amplitudes": [
+          [
+            0.7071067811865476,
+            0.0
+          ],
+          [
+            0.0,
+            0.7071067811865476
+          ]
+        ],
+        "probabilities": [
+          0.5000000000000001,
+          0.5000000000000001
+        ],
+        "phases": [
+          0.0,
+          1.5707963267948966
+        ],
+        "entanglement_entropy": 0.0,
+        "truncated": false
+      }
+    ],
+    "final_state": {
+      "amplitudes": [
+        [
+          0.7071067811865476,
+          0.0
+        ],
+        [
+          0.0,
+          0.7071067811865476
+        ]
+      ],
+      "probabilities": [
+        0.5000000000000001,
+        0.5000000000000001
+      ],
+      "phases": [
+        0.0,
+        1.5707963267948966
+      ],
+      "truncated": false
+    },
+    "observables": {},
+    "verification": {
+      "method": "statevector norm preservation",
+      "reference": "\u2016\u03c8\u2016\u00b2 = 1",
+      "error": 2.220446049250313e-16,
+      "verdict": "Verified",
+      "evaluator": "atlas_local_harness",
+      "notes": "norm error 2.22e-16; final-state fidelity vs f64 reference 1.000000000. ATLAS-internal (NOT independent STRIX)."
+    },
+    "cost_usd": 0.0,
+    "evidence_hash": "1bf24e37d4f8a9af78dfabcdfec0a7ecaef2d5371b9113ea2a34930557fc6eb9",
+    "provenance": "exact statevector evolution (complex64 reference); probabilities are analytic (not shot-sampled). Representation: exact f64 statevector.",
+    "representation_detail": {
+      "mode": "full",
+      "kept": 2,
+      "total": 2,
+      "retained_probability_mass": 1.0,
+      "omitted_probability_mass": 0.0
+    }
+  }
+}

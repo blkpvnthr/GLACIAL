@@ -41,6 +41,7 @@ export interface OptimizationForm {
   convergenceTolText: string  // reproducibility hint
   runtimeMsText: string       // budgets.runtime_ms
   memoryMbText: string        // budgets.memory_bytes (MiB in the UI)
+  streamPaced: boolean        // request PACED per-iteration streaming (long-running live view)
 }
 
 export function emptyForm(): OptimizationForm {
@@ -64,6 +65,7 @@ export function emptyForm(): OptimizationForm {
     convergenceTolText: '',
     runtimeMsText: '',
     memoryMbText: '',
+    streamPaced: false,
   }
 }
 
@@ -285,12 +287,16 @@ export function buildOptimizationRequest(
   if (permitted.length) request.permitted_algorithms = permitted
   if (seed != null) request.seed = seed
   if (Object.keys(reproducibility).length) request.reproducibility = reproducibility
+  // Paced streaming (opt-in): ATLAS emits the genuine trajectory point-by-point over wall-clock
+  // time so the live view is observable/pausable. ATLAS clamps the pacing; spend stays $0.
+  if (form.streamPaced) request.partition_metadata = { observatory_stream: { pacing_ms: 120 } }
 
   // Formulation footer: solver + controls.
   formulation.push(`algorithm: ${algo && algo !== 'auto' ? algo : 'auto (ATLAS selects)'}${form.backend ? ` · backend ${form.backend}` : ''}`)
   if (seed != null) formulation.push(`seed: ${seed} (deterministic)`)
   if (budgets.runtime_ms) formulation.push(`runtime budget: ${budgets.runtime_ms} ms`)
   if (budgets.memory_bytes) formulation.push(`memory budget: ${(budgets.memory_bytes / 1024 / 1024).toFixed(0)} MiB`)
+  if (form.streamPaced) formulation.push('streaming: paced per-iteration (genuine values; emission paced for live view)')
   formulation.push('external spend: $0.00 (zero-cost, enforced server-side)')
 
   return { request, errors: [], formulation }

@@ -154,6 +154,10 @@ export interface OptimizationRequest {
   experiment_id?: string
   input_fingerprint?: string
   reproducibility?: Record<string, unknown>
+  // Opaque (to ATLAS) partition/stream metadata. The Observatory uses
+  // `{observatory_stream:{pacing_ms}}` to request PACED per-iteration streaming of the genuine
+  // trajectory (long-running live observation); ATLAS clamps the pacing (admission-safe).
+  partition_metadata?: Record<string, unknown>
   contract?: string
 }
 

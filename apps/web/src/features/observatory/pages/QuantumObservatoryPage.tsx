@@ -361,6 +361,11 @@ export default function QuantumObservatoryPage() {
   const [benchmarking, setBenchmarking] = useState(false)
   const [benchSummary, setBenchSummary] = useState<ComparisonSummary | null>(null)
   const [benchLabel, setBenchLabel] = useState('')
+  // Client-side pause of the LIVE optimization view. Pausing freezes the DISPLAYED trajectory at a
+  // snapshot length; the ATLAS stream (and the backend event counter) keep advancing regardless —
+  // this is what proves computation is independent of visualization (directive Test D).
+  const [optVizPaused, setOptVizPaused] = useState(false)
+  const optFrozenLenRef = useRef(0)
   const finalizingRef = useRef(false)
 
   // Subscribe to the backend WS proxy the moment there is a live run (buffer-replay → no missed
@@ -424,6 +429,8 @@ export default function QuantumObservatoryPage() {
   const enterLive = (runId: string, req: ExperimentRequest | null, status?: RunStatus, kind: LiveKind = 'experiment') => {
     setSubmitError(null)
     finalizingRef.current = false
+    setOptVizPaused(false)   // a fresh run starts un-paused
+    optFrozenLenRef.current = 0
     setRecord(null)          // the live view supersedes any prior recorded run
     setSource('live')
     setLiveReq(req)
@@ -513,6 +520,17 @@ export default function QuantumObservatoryPage() {
   // an optimization — known live from the submit kind, and from the normalized result once recorded.
   const optView = liveMode ? liveKind === 'optimization' : isClassicalOptimization(result)
   const recordedIters = result?.optimization?.trajectory.length ?? 0
+  // When the live optimization view is paused, display only the frozen prefix of the trajectory;
+  // the underlying stream keeps growing (backend counter advances) — proving independence.
+  const toggleOptVizPause = () => {
+    setOptVizPaused((p) => {
+      if (!p) optFrozenLenRef.current = stream.trajectory.length // snapshot at pause
+      return !p
+    })
+  }
+  const optLiveTrajectory = optVizPaused
+    ? stream.trajectory.slice(0, optFrozenLenRef.current)
+    : stream.trajectory
   const sel = layerStateView(record, layerIndex)
   const highlighted = highlightedGateIndices(result?.layers ?? [], sel.position)
   const appliedGates = gatesAppliedAtLayer(result?.layers ?? [], sel.position)
@@ -602,8 +620,13 @@ export default function QuantumObservatoryPage() {
           {optView ? (
             <OptimizationVisualization
               result={result}
-              liveTrajectory={liveMode ? stream.trajectory : undefined}
+              liveTrajectory={liveMode ? optLiveTrajectory : undefined}
               live={liveMode}
+              paused={optVizPaused}
+              onTogglePause={toggleOptVizPause}
+              backendEvents={stream.events.length}
+              backendSeq={stream.lastSeq}
+              lifecycle={stream.lifecycle}
             />
           ) : (
             <>

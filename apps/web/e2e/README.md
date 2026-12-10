@@ -26,31 +26,24 @@ Config: `apps/web/playwright.config.ts` (baseURL `http://localhost:5173`, no `we
 |------|-----------|--------------------------------|
 | **H** | Browser qualification | Page renders; nav shows "Quantum Observatory"; a `<canvas>` exists in the Q-sphere region (R3F 3D); status strip shows Algorithm/Backend/Qubits; Circuit Explorer, Measurement, Verification, Telemetry, and Experiment History cards are present. Screenshot → `__screenshots__/observatory.png`. |
 | **A** | Quantum-state accuracy | Auto-loaded genuine GHZ fixture (3q): Verification = **Verified**; State Inspector entropy S(q0) = **1.0000 bits**, norm Σp = **1.000000**; Measurement shows exactly two populated basis states **\|000⟩** and **\|111⟩**, each **0.500000** (read back via bar-selection → State Inspector); Circuit Explorer = **3 gates**. These are the real captured ATLAS values, not fabricated. |
-| **D** | Playback independence | Submit a **live qft (3q)**, wait for terminal RECORDED PLAYBACK; the run is **completed** before and after using the playback Pause control (compute is unaffected by pausing); stepping changes the displayed layer label (Q-sphere caption), and the run stays completed. |
+| **A (phase)** | Relative-phase rendering | Bundled genuine capture **custom H·S on 1 qubit → (\|0⟩+i\|1⟩)/√2**; State Inspector renders the genuine relative phases — **\|1⟩ = 1.5708 rad (π/2)** and **\|0⟩ = 0.0000 rad** — proving phase (not just probability) is rendered. Screenshot → `__screenshots__/phase.png`. |
+| **B** | Quantum optimization via UI | Switch to **Optimization**, select **qaoa_gradient**, submit the default QUBO; the Optimization Workspace shows the genuine **qaoa_gradient** result: objective **-2.000000**, optimality gap **0.0000**, and a rendered convergence trajectory. Screenshot → `__screenshots__/optimize_quantum.png`. |
+| **C** | Classical optimization via UI | Submit **exact** optimization; the workspace shows the **CLASSICAL · NO QUANTUM STATE** badge and the genuine objective **-2.000000**, and the centre column renders **no Q-sphere `<canvas>`** (no fabricated quantum state). |
+| **D** | Playback independence (quantum) | Submit a **live qft (3q)**, wait for terminal RECORDED PLAYBACK; the run is **completed** before and after using the playback Pause control; stepping changes the displayed layer label; the run stays completed. |
+| **D (active)** | Active-computation independence | Submit a **paced qaoa_gradient** run (genuine trajectory streamed over ~10s). While ATLAS is **still running**, Pause the visualization: the **backend event counter keeps advancing** (poll proves it increases) while the **displayed trajectory stays frozen**; Resume → the run reaches terminal RECORDED PLAYBACK. A completed-and-static run would not pass this. |
 | **E** | Persistence + replay | Submit a **live qft (3q)**, **Save current run** into GLACIAL persistence, **reload** the page, confirm the run appears under "Saved experiments (yours · persisted)", **Replay** it → **HISTORICAL REPLAY** badge + populated Q-sphere/State Inspector (record served from GLACIAL storage, independent of ATLAS). Screenshot → `__screenshots__/replay.png`. |
+| **H (optimization)** | Optimization controls | Optimization editor renders with **LIVE CAPABILITIES** (discovered from ATLAS) and a genuine formulation preview; **Comparative Benchmark** runs exact vs qaoa_gradient on the same problem and renders both rows + the exact reference. Screenshot → `__screenshots__/benchmark.png`. |
+| **G (boundary)** | Browser trust boundary | During normal operation + a submit, **zero** browser requests reach the ATLAS origin (`:8099`) — the ATLAS URL/token stay server-side (proven by capturing all page requests). |
 
-## What is NOT browser-driven — and why (Tests B, C, F, G)
+## What is NOT fully browser-driven — and why (Test F, and the auth half of Test G)
 
-These directive tests are covered by backend **pytest** and frontend **vitest** instead of the browser
+These remaining facets are covered by backend **pytest** and frontend **vitest** instead of the browser
 E2E. The reason is honest and structural, not a convenience:
 
-### Test B — actual optimization workload (QAOA selection / circuit / convergence)
-- **Not E2E because:** the Observatory submit form (`AlgorithmSelector`) targets the `/experiments`
-  route only. The `/optimize` path (feature_selection / qubo, with the richer convergence + gradient
-  telemetry) is **not yet exposed as a UI submission** — the Submit dropdown offers circuit algorithms
-  (qaoa/grover/qft/qpe/durr_hoyer/qae/vqe). Submitting `qaoa` as an experiment does not exercise the
-  optimization convergence surface the way the `/optimize` workload does.
-- **Covered by:** ATLAS `atlas-optimize` crate tests (`qaoa`, `qaoa_gradient` trajectory + gradient +
-  best_params) and the live `/optimize` API round-trip (80-point trajectory), plus the frontend
-  convergence view logic. Frontend: `src/features/observatory/api/quantum.test.ts`.
-
-### Test C — classical workload with no fabricated quantum states
-- **Not E2E because:** classical-optimization runs are reached via `/optimize` (see Test B), which the
-  UI does not currently submit. The honest-rendering guarantee it must prove — *a classical workload
-  renders NO Q-sphere of invented amplitudes* — is a pure, deterministic classification decision.
-- **Covered by:** `src/features/observatory/api/quantum.test.ts`
-  (`classifyExecutionMode` → `classical_optimization` ⇒ no statevector / no Q-sphere). Deterministic at
-  the unit layer; a browser render adds no additional signal.
+> **Tests B and C are now browser-driven (CP6)** — see the table above. The `/optimize` path is
+> exposed as a first-class UI submission (the **Optimization** tab + math-problem editor), so the
+> genuine quantum-optimization convergence (B) and the classical-no-Q-sphere guarantee (C) are now
+> asserted against the real rendered page. The unit/API coverage below is retained as defence in depth.
 
 ### Test F — streaming resilience (reconnect / duplicate / out-of-order / missing / backend-fail / large payload)
 - **Not E2E because:** these are deterministic properties of the stream-reconciliation logic (seq
@@ -66,10 +59,11 @@ E2E. The reason is honest and structural, not a convenience:
     tests.
 
 ### Test G — security matrix (auth / tenant / ownership / event-authz / artifact-authz / resource limits)
-- **Not E2E because:** these are server-side authorization invariants, deterministic at the unit/API
-  layer and independent of the rendered page. Driving them through the browser (which here runs under a
-  dev-only auth bypass) would be weaker and less complete than asserting them directly against the
-  backend boundary with minted tokens carrying real claims.
+- **Partly browser-driven:** the trust-boundary half (the browser never reaches ATLAS directly) IS a
+  browser test — see **Test G (boundary)** above. The remaining auth/tenant-isolation invariants are
+  **Supabase-gated** (no live Supabase project here; the browser runs under a dev-only, double-gated
+  bypass that grants nothing server-side) and are asserted directly against the backend boundary with
+  minted tokens carrying real claims — stronger and more complete than a dev-bypass browser run.
 - **Covered by:**
   - `services/api/tests/test_observatory.py` — every route requires auth (401 unauthenticated);
     forbidden/budgeted-field rejection (typed 400); zero-cost/read-only enforcement; WS handshake
