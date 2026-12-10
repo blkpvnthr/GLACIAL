@@ -400,6 +400,18 @@ def create_app(
     async def obs_submit(body: dict[str, Any], principal: Principal = Depends(current_principal)) -> Any:
         return _observatory(lambda a: a.submit_experiment(body))
 
+    # ── Mathematical optimization (CP6): discover ATLAS capabilities + submit a user problem ──
+    # Optimization runs (QUBO/Ising/feature-selection/continuous/multi-objective/registered) go
+    # through the SAME run/WS/persistence path as experiments — only the submit + capability
+    # discovery differ. Capabilities are discovered from ATLAS (never hardcoded in the browser).
+    @app.get("/api/observatory/optimize/capabilities")
+    async def obs_optimize_capabilities(principal: Principal = Depends(current_principal)) -> Any:
+        return _observatory(lambda a: a.optimize_capabilities())
+
+    @app.post("/api/observatory/optimize")
+    async def obs_optimize(body: dict[str, Any], principal: Principal = Depends(current_principal)) -> Any:
+        return _observatory(lambda a: a.submit_optimization(body))
+
     @app.get("/api/observatory/runs")
     async def obs_list_runs(limit: Optional[int] = None,
                             principal: Principal = Depends(current_principal)) -> Any:
@@ -494,6 +506,11 @@ def create_app(
         if atlas is None:
             return _obs_unavailable("observatory backend not configured")
         stored_request = rec.get("request") if isinstance(rec.get("request"), dict) else {}
+        # Dispatch by the stored request's shape: an optimization request carries workload+objective;
+        # an experiment carries algorithm+qubits. Each goes through its own zero-cost sanitizer.
+        is_optimization = "objective" in stored_request and "workload" in stored_request
+        if is_optimization:
+            return _observatory(lambda a: a.submit_optimization(stored_request))
         return _observatory(lambda a: a.submit_experiment(stored_request))
 
     @app.delete("/api/observatory/saved/{run_id}")

@@ -81,6 +81,17 @@ _FIXTURES: dict = {
     "GET /runs?limit=5": {"runs": [{"run_id": "run-123", "status": "completed"}]},
     "POST /runs/run-123/cancel": {"run_id": "run-123", "cancellation_requested": True},
     "POST /ws-ticket": {"ticket": "tkt-abc", "ttl_s": 30},
+    # Optimization (CP6): discovered capabilities + submit → run_id (same shape as experiments).
+    "GET /optimize/capabilities": {
+        "contract": "atlas.optimize.v1",
+        "algorithms": ["exact", "greedy", "simulated_annealing", "qaoa",
+                       "nelder_mead_multistart", "exact_pareto_enumeration"],
+        "kinds": ["feature_selection", "multi_objective", "constrained_allocation"],
+        "objectives": ["feature_selection", "qubo", "continuous", "multi_objective"],
+        "compute_endpoints": ["/compute/kernel", "/compute/variational"],
+        "data_access": "none — caller supplies coefficients/fingerprints",
+    },
+    "POST /optimize": {"run_id": "opt-777", "status": "submitted"},
 }
 
 
@@ -206,6 +217,73 @@ def test_telemetry(client):
 ])
 def test_forbidden_fields_rejected(client, bad):
     r = client.post("/api/observatory/experiments", headers=_auth("user-A"), json=bad)
+    assert r.status_code == 400
+    assert r.json()["code"] == "invalid_request"
+
+
+# ═══════════ Mathematical optimization (CP6) ═══════════
+
+def _qubo_req(**o) -> dict:
+    """A minimal, valid QUBO optimization request (overridable)."""
+    req = {
+        "workload": "feature_selection",
+        "objective": {"type": "qubo", "linear": [-1.0, -1.0, -1.0],
+                      "quadratic": [[0, 1, 2.0], [1, 2, 2.0]], "sense": "minimize"},
+        "permitted_algorithms": ["qaoa_gradient"],
+        "seed": 7,
+    }
+    req.update(o)
+    return req
+
+
+def test_optimize_capabilities_requires_auth(client):
+    assert client.get("/api/observatory/optimize/capabilities").status_code == 401
+
+
+def test_optimize_requires_auth(client):
+    assert client.post("/api/observatory/optimize", json=_qubo_req()).status_code == 401
+
+
+def test_optimize_capabilities_discovered_from_atlas(client):
+    r = client.get("/api/observatory/optimize/capabilities", headers=_auth("user-A"))
+    assert r.status_code == 200
+    body = r.json()
+    assert body["contract"] == "atlas.optimize.v1"
+    # Algorithms are DISCOVERED (passed through verbatim), not hardcoded by the proxy.
+    assert "qaoa" in body["algorithms"]
+    assert "exact" in body["algorithms"]
+    assert "qubo" in body["objectives"]
+
+
+def test_optimize_submit_returns_run_id(client):
+    r = client.post("/api/observatory/optimize", headers=_auth("user-A"), json=_qubo_req())
+    assert r.status_code == 200
+    body = r.json()
+    assert body["run_id"] == "opt-777"
+    assert body["status"] == "submitted"
+
+
+def test_optimize_allows_zero_spend_budgets(client):
+    # A budgets object is LEGITIMATE for optimization (unlike experiments) as long as spend is 0.
+    r = client.post("/api/observatory/optimize", headers=_auth("user-A"),
+                    json=_qubo_req(budgets={"runtime_ms": 5000, "memory_bytes": 0,
+                                            "external_spend_usd": 0.0}))
+    assert r.status_code == 200
+    assert r.json()["run_id"] == "opt-777"
+
+
+@pytest.mark.parametrize("bad", [
+    {"objective": {"type": "qubo", "linear": [1.0]}},                      # missing workload
+    {"workload": "feature_selection"},                                     # missing objective
+    _qubo_req(budgets={"external_spend_usd": 1.0}),                         # nonzero spend
+    _qubo_req(external_spend_usd=0.01),                                     # loose spend key
+    _qubo_req(allow_physical=True),                                        # physical
+    _qubo_req(broker="alpaca"),                                            # brokerage
+    _qubo_req(account="account01"),                                        # account
+    _qubo_req(objective={"type": "qubo", "allow_physical": True}),         # forbidden nested in objective
+])
+def test_optimize_forbidden_or_invalid_rejected(client, bad):
+    r = client.post("/api/observatory/optimize", headers=_auth("user-A"), json=bad)
     assert r.status_code == 400
     assert r.json()["code"] == "invalid_request"
 

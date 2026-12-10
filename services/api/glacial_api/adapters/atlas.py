@@ -46,6 +46,27 @@ _FORBIDDEN_FIELDS: frozenset[str] = frozenset({
     "broker", "brokerage", "order", "orders", "account", "credentials", "api_key",
 })
 
+# Whitelisted optimization-request fields (the ONLY fields forwarded to ATLAS `/optimize`).
+# Mirrors the ATLAS `atlas.optimize.v1` ``OptimizationRequest`` contract. Unlike an experiment,
+# an optimization request MAY legitimately carry a ``budgets`` object — but its ``external_spend_usd``
+# is forced to 0.0 below (zero-cost policy), so a nonzero spend can never be forwarded.
+_OPTIMIZE_FIELDS: tuple[str, ...] = (
+    "contract", "workload", "experiment_id", "objective", "permitted_algorithms",
+    "input_fingerprint", "dataset_fingerprint", "partition_metadata", "budgets",
+    "seed", "reproducibility", "idempotency_key",
+)
+
+# Required optimization fields.
+_OPTIMIZE_REQUIRED: tuple[str, ...] = ("workload", "objective")
+
+# Forbidden on an optimization request: the physical/brokerage set, plus the *loose* spend keys
+# that must never live at the top level. ``budgets`` itself is allowed (it is the ONLY legitimate
+# carrier of budget metadata) but its spend field is pinned to 0.0.
+_OPTIMIZE_FORBIDDEN: frozenset[str] = _FORBIDDEN_FIELDS - {"budgets"}
+
+# Legitimate keys inside an optimization ``budgets`` object (anything else is dropped).
+_BUDGET_FIELDS: tuple[str, ...] = ("runtime_ms", "memory_bytes", "external_spend_usd")
+
 
 def _reject_forbidden(obj: Any, *, where: str) -> None:
     """Raise InvalidRequest if a dict carries any forbidden (budget/physical/brokerage) key."""
@@ -73,6 +94,71 @@ def _sanitize_experiment(req: Any) -> dict[str, Any]:
     missing = [k for k in _REQUIRED_FIELDS if body.get(k) is None]
     if missing:
         raise InvalidRequest(f"missing required experiment field(s): {missing}")
+    return body
+
+
+def _reject_optimize_forbidden(obj: Any, *, where: str) -> None:
+    """Raise InvalidRequest if a dict carries any physical/brokerage/loose-spend key.
+
+    ``budgets`` is permitted (it is sanitized separately); everything else in the forbidden
+    set is an outright rejection — defense in depth against a physical/hardware or nonzero-spend
+    request slipping through the zero-cost optimization proxy.
+    """
+    if not isinstance(obj, dict):
+        return
+    present = sorted(k for k in obj if k in _OPTIMIZE_FORBIDDEN)
+    if present:
+        raise InvalidRequest(
+            f"forbidden field(s) not permitted on the zero-cost optimization proxy "
+            f"({where}): {present}"
+        )
+
+
+def _sanitize_budgets(budgets: Any) -> dict[str, Any]:
+    """Keep only the three contract budget fields and PIN ``external_spend_usd`` to 0.0.
+
+    A nonzero external spend is rejected outright (it can never be forwarded); a missing spend
+    defaults to 0.0. This is the client-side half of ATLAS's own 400 ``nonzero_budget`` guard.
+    """
+    if not isinstance(budgets, dict):
+        raise InvalidRequest("budgets must be a JSON object")
+    spend = budgets.get("external_spend_usd", 0.0)
+    try:
+        spend_val = float(spend)
+    except (TypeError, ValueError) as exc:
+        raise InvalidRequest("budgets.external_spend_usd must be a number") from exc
+    if spend_val != 0.0:
+        raise InvalidRequest("budgets.external_spend_usd must be 0.0 (zero-cost policy)")
+    out = {k: budgets[k] for k in _BUDGET_FIELDS if k in budgets}
+    out["external_spend_usd"] = 0.0  # pin, regardless of what was supplied
+    return out
+
+
+def _sanitize_optimization(req: Any) -> dict[str, Any]:
+    """Enforce zero-cost + read-only on an optimization request before forwarding to ATLAS.
+
+    Rejects a non-object body, any forbidden (physical/brokerage/loose-spend) field, and a
+    missing required field. Keeps only the whitelisted ``OptimizationRequest`` fields, pins the
+    budget spend to 0.0, and defaults ``cost``-bearing metadata out. Unknown benign keys are
+    dropped. The ``objective`` sub-object is passed through (ATLAS deserializes it strictly into
+    its ``Objective`` enum, dropping anything unknown) but is scanned for forbidden keys too.
+    """
+    if not isinstance(req, dict):
+        raise InvalidRequest("optimization request must be a JSON object")
+    _reject_optimize_forbidden(req, where="request")
+    _reject_optimize_forbidden(req.get("objective"), where="objective")
+    _reject_optimize_forbidden(req.get("reproducibility"), where="reproducibility")
+    body = {k: req[k] for k in _OPTIMIZE_FIELDS if k in req}
+    missing = [k for k in _OPTIMIZE_REQUIRED if body.get(k) is None]
+    if missing:
+        raise InvalidRequest(f"missing required optimization field(s): {missing}")
+    if not isinstance(body.get("workload"), str) or not body["workload"]:
+        raise InvalidRequest("optimization 'workload' must be a non-empty string")
+    if not isinstance(body.get("objective"), dict):
+        raise InvalidRequest("optimization 'objective' must be a JSON object")
+    # budgets is optional; when present, sanitize + pin spend to 0. When absent, send an explicit
+    # zero-spend budget so the forwarded request is unambiguous.
+    body["budgets"] = _sanitize_budgets(body["budgets"]) if "budgets" in body else {"external_spend_usd": 0.0}
     return body
 
 
@@ -199,6 +285,27 @@ class AtlasObservatoryAdapter:
     def submit_experiment(self, req: Any) -> Any:
         """Submit a $0 simulation experiment (sanitized) → {run_id, status:'submitted'}."""
         return self._t.post_json("/experiments", _sanitize_experiment(req))
+
+    def optimize_capabilities(self) -> Any:
+        """ATLAS-discovered optimization capabilities (algorithms/kinds/objectives/compute).
+
+        Passed through verbatim from ATLAS ``GET /optimize/capabilities`` so the browser can
+        DISCOVER the supported algorithms/workload-kinds/objectives rather than hardcoding a
+        (possibly unsupported) set. The shape is ``{algorithms, kinds, objectives,
+        compute_endpoints, contract, data_access}``.
+        """
+        return self._t.get_json("/optimize/capabilities")
+
+    def submit_optimization(self, req: Any) -> Any:
+        """Submit a $0 mathematical-optimization workload (sanitized) → {run_id, status}.
+
+        Routes a user-supplied mathematical problem (QUBO / Ising / feature-selection /
+        continuous / multi-objective / registered benchmark) to ATLAS ``POST /optimize``. The
+        request is zero-cost sanitized (budgets pinned to $0; physical/brokerage fields
+        rejected) exactly like an experiment. The returned ``run_id`` flows through the SAME
+        run/WS/persistence machinery as experiments.
+        """
+        return self._t.post_json("/optimize", _sanitize_optimization(req))
 
     def get_run(self, run_id: str) -> Any:
         return self._t.get_json(f"/runs/{run_id}")
