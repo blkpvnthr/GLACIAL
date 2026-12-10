@@ -35,6 +35,14 @@ class Settings:
     read_only: bool = True             # M1 is strictly read-only (no writes)
     fixture_mode: bool = False         # serve recorded gateway fixtures (M1 verification)
     dev_allow_anon: bool = False       # local dev only
+    # Observatory resource-admission caps (CP7). Bound the workloads forwarded to ATLAS so a
+    # resource-constrained host (e.g. a small OCI ARM64 box) is never asked to allocate an unsafe
+    # 2^n statevector or hold a worker too long. Defaults match ATLAS's own limits; tighten via env
+    # on constrained hosts (see docs/observatory/DEPLOYMENT_CP7.md). 0 = unbounded.
+    obs_max_qubits: int = 20                 # ATLAS hard cap; recommend 14 on small OCI hosts
+    obs_record_layers_max_qubits: int = 20   # refuse record_layers above this (per-layer 2^n snapshots)
+    obs_max_shots: int = 1_000_000
+    obs_max_stream_pacing_ms: int = 250
     # M0 authorization.
     reauth_max_age_seconds: int = 300  # recent-reauth window for sensitive live operations
     # Live-trading activation remains DISABLED in M0 (directive §7). Even when every gate
@@ -62,6 +70,10 @@ def load_settings(env: Optional[dict] = None) -> Settings:
         atlas_base_url=e.get("ATLAS_BASE_URL", "http://127.0.0.1:8099"),
         atlas_api_token=e.get("ATLAS_API_TOKEN", "dev"),
         observatory_db_path=e.get("GLACIAL_OBSERVATORY_DB", "./state/observatory.sqlite"),
+        obs_max_qubits=int(e.get("GLACIAL_OBS_MAX_QUBITS", "20") or "20"),
+        obs_record_layers_max_qubits=int(e.get("GLACIAL_OBS_RECORD_LAYERS_MAX_QUBITS", "20") or "20"),
+        obs_max_shots=int(e.get("GLACIAL_OBS_MAX_SHOTS", "1000000") or "1000000"),
+        obs_max_stream_pacing_ms=int(e.get("GLACIAL_OBS_MAX_STREAM_PACING_MS", "250") or "250"),
         read_only=e.get("GLACIAL_READ_ONLY", "1").lower() not in {"0", "false", "no"},
         fixture_mode=e.get("GLACIAL_FIXTURE_MODE", "").lower() in {"1", "true", "yes"},
         dev_allow_anon=e.get("GLACIAL_DEV_ALLOW_ANON", "").lower() in {"1", "true", "yes"},

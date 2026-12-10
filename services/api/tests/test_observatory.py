@@ -288,6 +288,91 @@ def test_optimize_forbidden_or_invalid_rejected(client, bad):
     assert r.json()["code"] == "invalid_request"
 
 
+# ═══════════ CP7: resource-admission caps + version + readiness ═══════════
+
+def _tight_client() -> TestClient:
+    """A client whose adapter enforces TIGHT admission caps (simulates a constrained OCI host)."""
+    from glacial_api.adapters.atlas import AdmissionCaps
+    repo = InMemoryMembershipRepository(
+        memberships={"user-A": [TenantMembership("tenant-A", Role.ADMIN)]},
+        tenant_accounts={"tenant-A": ["sandbox-A1"]},
+    )
+    settings = Settings(supabase_issuer=ISS, supabase_audience=AUD, supabase_hs256_secret=SECRET,
+                        read_only=True, fixture_mode=False)
+    verifier = JwtVerifier(issuer=ISS, audience=AUD, hs256_secret=SECRET)
+    atlas = AtlasObservatoryAdapter(
+        FixtureAtlasTransport(_FIXTURES),
+        admission=AdmissionCaps(max_qubits=4, record_layers_max_qubits=3, max_shots=1000,
+                                max_stream_pacing_ms=200),
+    )
+    return TestClient(create_app(settings, repo=repo, verifier=verifier, atlas=atlas,
+                                 observatory_store=ObservatoryStore(":memory:")))
+
+
+def test_admission_rejects_too_many_qubits():
+    c = _tight_client()
+    r = c.post("/api/observatory/experiments", headers=_auth("user-A"),
+               json={"algorithm": "grover", "qubits": 12})
+    assert r.status_code == 400 and r.json()["code"] == "invalid_request"
+
+
+def test_admission_rejects_record_layers_above_cap():
+    c = _tight_client()
+    r = c.post("/api/observatory/experiments", headers=_auth("user-A"),
+               json={"algorithm": "qft", "qubits": 4, "record_layers": True})  # 4 > record cap 3
+    assert r.status_code == 400 and r.json()["code"] == "invalid_request"
+
+
+def test_admission_rejects_excessive_stream_pacing():
+    c = _tight_client()
+    r = c.post("/api/observatory/optimize", headers=_auth("user-A"),
+               json=_qubo_req(partition_metadata={"observatory_stream": {"pacing_ms": 5000}}))
+    assert r.status_code == 400 and r.json()["code"] == "invalid_request"
+
+
+def test_admission_allows_within_caps():
+    c = _tight_client()
+    r = c.post("/api/observatory/experiments", headers=_auth("user-A"),
+               json={"algorithm": "grover", "qubits": 3, "shots": 100})
+    assert r.status_code == 200  # within every cap → forwarded (fixture run_id)
+
+
+def test_default_caps_do_not_reject_normal_workloads(client):
+    # The default (permissive, ATLAS-matching) caps never reject a normal 3-qubit experiment.
+    r = client.post("/api/observatory/experiments", headers=_auth("user-A"),
+                    json={"algorithm": "grover", "qubits": 3, "shots": 100, "record_layers": True})
+    assert r.status_code == 200
+
+
+def test_version_reports_contracts_and_admission(client):
+    r = client.get("/api/observatory/version", headers=_auth("user-A"))
+    assert r.status_code == 200
+    body = r.json()
+    assert body["observatory_contract"] == "glacial-atlas-observatory-1.0.0"
+    assert body["atlas_optimize_contract"] == "atlas.optimize.v1"  # from the discovered fixture
+    assert body["atlas_reachable"] is True
+    assert body["admission"]["max_qubits"] == 20  # default caps surfaced
+
+
+def test_version_requires_auth(client):
+    assert client.get("/api/observatory/version").status_code == 401
+
+
+def test_observatory_ready_when_atlas_and_store_ok(client):
+    r = client.get("/api/observatory/ready", headers=_auth("user-A"))
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ready"] is True and body["atlas"] is True and body["store"] is True
+
+
+def test_observatory_ready_503_when_atlas_unreachable():
+    # No adapter (fixture_mode) → ATLAS not configured → not ready → 503 (honest, never fabricated).
+    c = _make_client(with_adapter=False)
+    r = c.get("/api/observatory/ready", headers=_auth("user-A"))
+    assert r.status_code == 503
+    assert r.json()["ready"] is False
+
+
 def test_nested_budget_in_params_rejected(client):
     # A budget smuggled into the whitelisted 'params' field must also be rejected —
     # a nonzero spend can NEVER be forwarded to ATLAS.

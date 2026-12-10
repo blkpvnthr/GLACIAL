@@ -1,0 +1,66 @@
+# systemd unit for the GLACIAL backend (FastAPI) serving the ATLAS Quantum Observatory (CP7).
+# Bare-metal / VM alternative to the Docker image. Install to
+#   /etc/systemd/system/glacial-observatory-api.service
+# then (ONLY once activation is authorized):
+#   sudo systemctl daemon-reload && sudo systemctl enable --now glacial-observatory-api
+#
+# Prereqs:
+#   - A venv with the backend installed, e.g.:
+#       sudo python3 -m venv /opt/glacial/venv
+#       sudo /opt/glacial/venv/bin/pip install /path/to/GLACIAL/services/api
+#   - /etc/glacial/glacial-api.env (mode 0600, owned by glacial) from
+#       deploy/observatory/glacial-api.env.production.example
+#   - A writable, backed-up /var/lib/glacial owned by the glacial user (holds the SQLite DB).
+#
+# The backend binds 127.0.0.1:8080 ONLY; nginx terminates TLS and proxies to it. ATLAS stays
+# private on 127.0.0.1:8099 and is reached by this backend server-side (token from the env file).
+
+[Unit]
+Description=GLACIAL backend — ATLAS Quantum Observatory API (read-only, $0 simulation)
+After=network-online.target
+Wants=network-online.target
+# Optional co-location: start after ATLAS on the same host.
+After=atlas-service.service
+Wants=atlas-service.service
+
+[Service]
+Type=simple
+User=glacial
+Group=glacial
+WorkingDirectory=/var/lib/glacial
+# Secrets (ATLAS_API_TOKEN) + Supabase config live here, mode 0600, never in the unit file.
+EnvironmentFile=/etc/glacial/glacial-api.env
+# `create_app` is an ASGI app factory reading settings from the environment. Single worker:
+# the saved-experiment store is a single-writer SQLite connection (see DEPLOYMENT_CP7.md §3).
+ExecStart=/opt/glacial/venv/bin/uvicorn glacial_api.app:create_app --factory \
+    --host 127.0.0.1 --port 8080 --workers 1
+# Liveness gate for the deploy: readiness is health-checked out of band (see §5).
+Restart=on-failure
+RestartSec=3
+
+# Resource limits — tuned for a SMALL OCI ARM64 host (adjust to the real shape; see §6).
+# The backend itself is light; the heavy memory consumer is ATLAS (its own unit caps that).
+MemoryMax=512M
+CPUQuota=100%
+TasksMax=256
+LimitNOFILE=8192
+
+# Security hardening (mirrors the ATLAS unit).
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# The ONLY writable path: the durable SQLite store (+ its -wal/-shm sidecars).
+ReadWritePaths=/var/lib/glacial
+
+# Structured logging to journald.
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=glacial-observatory-api
+
+[Install]
+WantedBy=multi-user.target

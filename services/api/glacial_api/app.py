@@ -18,7 +18,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from . import observatory_ws
-from .adapters.atlas import AtlasObservatoryAdapter, HttpAtlasTransport
+from .adapters.atlas import (
+    AdmissionCaps, AtlasObservatoryAdapter, HttpAtlasTransport, OBSERVATORY_CONTRACT_VERSION,
+)
 from .adapters.cengine import (
     CEngineReadOnlyAdapter,
     FixtureGatewayTransport,
@@ -97,7 +99,13 @@ def create_app(
     # HTTP transport from settings. A caller-injected adapter (tests) always wins.
     if atlas is None and not settings.fixture_mode:
         atlas = AtlasObservatoryAdapter(
-            HttpAtlasTransport(settings.atlas_base_url, settings.atlas_api_token)
+            HttpAtlasTransport(settings.atlas_base_url, settings.atlas_api_token),
+            admission=AdmissionCaps(
+                max_qubits=settings.obs_max_qubits,
+                record_layers_max_qubits=settings.obs_record_layers_max_qubits,
+                max_shots=settings.obs_max_shots,
+                max_stream_pacing_ms=settings.obs_max_stream_pacing_ms,
+            ),
         )
     # Durable, owner-scoped saved-experiment store. A caller-injected store (tests) always wins;
     # otherwise it is built from settings (default ./state/observatory.sqlite). This is GLACIAL's
@@ -432,6 +440,56 @@ def create_app(
     @app.get("/api/observatory/telemetry")
     async def obs_telemetry(principal: Principal = Depends(current_principal)) -> Any:
         return _observatory(lambda a: a.telemetry())
+
+    # Versioned API compatibility (CP7): the client compares its contract version against this to
+    # detect a mismatch. The ATLAS optimize-contract is read live (honest 'unavailable' if down).
+    @app.get("/api/observatory/version")
+    async def obs_version(principal: Principal = Depends(current_principal)) -> Any:
+        atlas_contract = None
+        atlas_reachable = False
+        if atlas is not None:
+            try:
+                caps = atlas.optimize_capabilities()
+                atlas_contract = caps.get("contract") if isinstance(caps, dict) else None
+                atlas_reachable = True
+            except UpstreamUnavailable:
+                atlas_reachable = False
+        return {
+            "observatory_contract": OBSERVATORY_CONTRACT_VERSION,
+            "atlas_optimize_contract": atlas_contract,  # e.g. "atlas.optimize.v1" (live) or null
+            "atlas_reachable": atlas_reachable,
+            "admission": {
+                "max_qubits": settings.obs_max_qubits,
+                "record_layers_max_qubits": settings.obs_record_layers_max_qubits,
+                "max_shots": settings.obs_max_shots,
+                "max_stream_pacing_ms": settings.obs_max_stream_pacing_ms,
+            },
+        }
+
+    # Deep readiness probe (CP7): unlike the shallow /ready, this probes BOTH dependencies the
+    # Observatory actually needs — ATLAS reachability and the persistence store — so an orchestrator
+    # can gate traffic. Returns 503 until both are ready. Authenticated (no dependency internals leak
+    # to anonymous callers).
+    @app.get("/api/observatory/ready")
+    async def obs_ready(principal: Principal = Depends(current_principal)) -> Any:
+        atlas_ok = False
+        if atlas is not None:
+            try:
+                atlas.telemetry()  # cheap, read-only
+                atlas_ok = True
+            except UpstreamUnavailable:
+                atlas_ok = False
+        store_ok = False
+        if observatory_store is not None:
+            try:
+                observatory_store.list(principal.user_id, limit=1)  # exercises a read on the store
+                store_ok = True
+            except Exception:  # noqa: BLE001 — a failing store is 'not ready', never a 500
+                store_ok = False
+        ready = atlas_ok and store_ok
+        body = {"ready": ready, "atlas": atlas_ok, "store": store_ok,
+                "contract": OBSERVATORY_CONTRACT_VERSION}
+        return body if ready else JSONResponse(body, status_code=503)
 
     # ─────────── Durable, owner-scoped saved experiments (replay survives ATLAS restart) ───────────
     # ATLAS's run store is in-memory; GLACIAL persists the authoritative RunRecord a user chose to

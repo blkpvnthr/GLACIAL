@@ -21,12 +21,67 @@ ATLAS REST API is mounted under ``/api/v1``; adapter methods deal in API-relativ
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Optional, Protocol
 
 from ..errors import InvalidRequest, UpstreamUnavailable
 
 # The ATLAS REST API is served under this prefix on the service origin.
 _API_PREFIX = "/api/v1"
+
+# The versioned Observatory contract this backend speaks (mirrors the frontend's
+# ``OBSERVATORY_CONTRACT_VERSION`` in api/types.ts). Surfaced via ``/api/observatory/version`` so a
+# client can detect a mismatch.
+OBSERVATORY_CONTRACT_VERSION = "glacial-atlas-observatory-1.0.0"
+
+
+@dataclass(frozen=True)
+class AdmissionCaps:
+    """Resource-admission bounds enforced BEFORE a workload is forwarded to ATLAS (CP7).
+
+    These protect a resource-constrained host (e.g. a small OCI box) from being asked to allocate an
+    unsafe ``2^n`` statevector or to hold a worker for an unbounded time. Defaults match ATLAS's own
+    limits (so they never reject a workload ATLAS itself would accept); a deployment tightens them
+    via env on constrained hosts. ``0`` disables a given cap. Violations raise ``InvalidRequest`` →
+    a typed 400, exactly like the zero-cost/forbidden-field guards.
+    """
+
+    max_qubits: int = 20
+    record_layers_max_qubits: int = 20
+    max_shots: int = 1_000_000
+    max_stream_pacing_ms: int = 250
+
+    def check_experiment(self, body: dict[str, Any]) -> None:
+        q = body.get("qubits")
+        if self.max_qubits and isinstance(q, int) and q > self.max_qubits:
+            raise InvalidRequest(
+                f"qubits={q} exceeds the admission cap ({self.max_qubits}); this host will not "
+                f"allocate a 2^{q} statevector"
+            )
+        shots = body.get("shots")
+        if self.max_shots and isinstance(shots, int) and shots > self.max_shots:
+            raise InvalidRequest(f"shots={shots} exceeds the admission cap ({self.max_shots})")
+        # Per-layer snapshots allocate a 2^n state per recorded layer — bound it separately.
+        if body.get("record_layers") and self.record_layers_max_qubits and isinstance(q, int) \
+                and q > self.record_layers_max_qubits:
+            raise InvalidRequest(
+                f"record_layers is not permitted above {self.record_layers_max_qubits} qubits on "
+                f"this host (got {q}); per-layer 2^n snapshots are too large"
+            )
+
+    def check_optimization(self, body: dict[str, Any]) -> None:
+        meta = body.get("partition_metadata")
+        if not isinstance(meta, dict):
+            return
+        stream = meta.get("observatory_stream")
+        if isinstance(stream, dict):
+            pacing = stream.get("pacing_ms")
+            if self.max_stream_pacing_ms and isinstance(pacing, (int, float)) \
+                    and pacing > self.max_stream_pacing_ms:
+                raise InvalidRequest(
+                    f"stream pacing_ms={pacing} exceeds the admission cap "
+                    f"({self.max_stream_pacing_ms}ms)"
+                )
 
 # Whitelisted experiment-request fields (the ONLY fields forwarded to ATLAS). Anything else
 # (including unknown keys) is dropped; the forbidden fields below are rejected outright.
@@ -237,8 +292,11 @@ class AtlasObservatoryAdapter:
     runs, cancel, ws-ticket, telemetry). No order/trading/modify path exists here.
     """
 
-    def __init__(self, transport: AtlasTransport) -> None:
+    def __init__(self, transport: AtlasTransport, admission: Optional[AdmissionCaps] = None) -> None:
         self._t = transport
+        # Default caps match ATLAS's own limits (never reject what ATLAS would accept); a
+        # constrained deployment passes a tighter AdmissionCaps (CP7 / OCI).
+        self._admission = admission or AdmissionCaps()
 
     def capabilities(self) -> dict[str, Any]:
         """Merge ATLAS's advertised capabilities into the versioned flat-array contract.
@@ -279,12 +337,16 @@ class AtlasObservatoryAdapter:
         }
 
     def validate(self, req: Any) -> Any:
-        """Validate an experiment request (sanitized) → {valid, n_qubits, gate_count}."""
-        return self._t.post_json("/experiments/validate", _sanitize_experiment(req))
+        """Validate an experiment request (sanitized + admission-checked) → {valid, n_qubits, gate_count}."""
+        body = _sanitize_experiment(req)
+        self._admission.check_experiment(body)
+        return self._t.post_json("/experiments/validate", body)
 
     def submit_experiment(self, req: Any) -> Any:
-        """Submit a $0 simulation experiment (sanitized) → {run_id, status:'submitted'}."""
-        return self._t.post_json("/experiments", _sanitize_experiment(req))
+        """Submit a $0 simulation experiment (sanitized + admission-checked) → {run_id, status}."""
+        body = _sanitize_experiment(req)
+        self._admission.check_experiment(body)
+        return self._t.post_json("/experiments", body)
 
     def optimize_capabilities(self) -> Any:
         """ATLAS-discovered optimization capabilities (algorithms/kinds/objectives/compute).
@@ -305,7 +367,9 @@ class AtlasObservatoryAdapter:
         rejected) exactly like an experiment. The returned ``run_id`` flows through the SAME
         run/WS/persistence machinery as experiments.
         """
-        return self._t.post_json("/optimize", _sanitize_optimization(req))
+        body = _sanitize_optimization(req)
+        self._admission.check_optimization(body)
+        return self._t.post_json("/optimize", body)
 
     def get_run(self, run_id: str) -> Any:
         return self._t.get_json(f"/runs/{run_id}")

@@ -1,0 +1,53 @@
+# GLACIAL backend (FastAPI) — reproducible Linux ARM64 (aarch64) image for the
+# ATLAS Quantum Observatory (CP7). Pure-Python runtime; the only compiled dependency
+# is `cryptography` (via pyjwt[crypto]), which ships prebuilt manylinux aarch64 wheels.
+#
+# Build context is the backend package directory (services/api):
+#   docker buildx build --platform linux/arm64 \
+#     -t glacial-observatory-api:local \
+#     -f deploy/observatory/Dockerfile.glacial-api services/api
+#
+# This image is PREPARATION ONLY. It starts NO production service here; activation is
+# gated on authorization. The ATLAS token is injected at RUN time, never baked in.
+
+# ---- builder: install deps into an isolated venv for a clean copy to runtime ----
+FROM --platform=linux/arm64 python:3.12-slim-bookworm AS builder
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
+WORKDIR /build
+# Copy project metadata + source, then install the package (pins from pyproject.toml).
+COPY pyproject.toml ./
+COPY glacial_api ./glacial_api
+RUN python -m venv /opt/venv \
+    && /opt/venv/bin/pip install --upgrade pip \
+    && /opt/venv/bin/pip install .
+
+# ---- runtime: slim, non-root, loopback-only app behind the nginx TLS proxy ----
+FROM --platform=linux/arm64 python:3.12-slim-bookworm AS runtime
+ENV PATH="/opt/venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    GLACIAL_OBSERVATORY_DB=/var/lib/glacial/observatory.sqlite
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --create-home --uid 10002 glacial \
+    && mkdir -p /var/lib/glacial \
+    && chown -R glacial:glacial /var/lib/glacial
+COPY --from=builder /opt/venv /opt/venv
+USER glacial
+WORKDIR /home/glacial
+
+# Durable SQLite (and its -wal/-shm sidecars) live here — mount a backed-up volume.
+VOLUME ["/var/lib/glacial"]
+
+# Bind to loopback INSIDE the container network namespace; nginx (host) proxies to it.
+# When run with --network host, this keeps the API off the public internet.
+# Secrets (ATLAS_API_TOKEN) and Supabase config are provided with --env-file at RUN time.
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8080/health || exit 1
+
+# `create_app` is an ASGI app factory that reads settings from the environment, so it IS
+# the production entrypoint — no extra module needed. Single worker: the saved-experiment
+# store is a single-writer SQLite connection (see DEPLOYMENT_CP7.md §3).
+ENTRYPOINT ["uvicorn", "glacial_api.app:create_app", "--factory", \
+            "--host", "127.0.0.1", "--port", "8080", "--workers", "1"]
