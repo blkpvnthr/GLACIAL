@@ -6,7 +6,10 @@
  * during playback. NONE of them invent amplitudes/probabilities/phases: when ATLAS did not
  * transmit a full statevector (`truncated`/empty arrays) the callers render explicit notices.
  */
-import type { GateView, LayerView, RunRecord, StateView } from './api/types'
+import type {
+  ConstraintReport, GateView, LayerView, OptimizationTrajectoryPoint, OptimizationView,
+  RunRecord, RunResult, StateView,
+} from './api/types'
 import { ket } from './api/quantum'
 
 /** Clamp a (possibly fractional / out-of-range / NaN) index into [0, count-1]; empty → 0. */
@@ -107,6 +110,88 @@ export function circuitDepth(gates: GateView[]): number {
     depth = Math.max(depth, next)
   }
   return depth
+}
+
+// ─── optimization result normalization (observables → OptimizationView) ─────────────────
+function num(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null
+}
+
+function coerceTrajectory(v: unknown): OptimizationTrajectoryPoint[] {
+  if (!Array.isArray(v)) return []
+  const out: OptimizationTrajectoryPoint[] = []
+  for (const p of v) {
+    const r = p as { iter?: unknown; objective?: unknown; gradient_norm?: unknown }
+    const iter = num(r?.iter)
+    const objective = num(r?.objective)
+    if (iter == null || objective == null) continue
+    out.push({ iter, objective, gradient_norm: num(r?.gradient_norm) })
+  }
+  return out
+}
+
+function coerceConstraintReports(v: unknown): ConstraintReport[] {
+  if (!Array.isArray(v)) return []
+  return v.flatMap((c) => {
+    const r = c as { name?: unknown; satisfied?: unknown; detail?: unknown }
+    if (typeof r?.name !== 'string') return []
+    return [{ name: r.name, satisfied: r.satisfied === true, detail: typeof r.detail === 'string' ? r.detail : '' }]
+  })
+}
+
+/**
+ * Build an {@link OptimizationView} from a RunResult whose ``observables`` is an ATLAS
+ * ``OptimizationResult`` (the shape `/optimize` returns). Returns null for non-optimization runs.
+ * Purely reshapes genuine ATLAS fields — never fabricates a trajectory or a gap.
+ */
+export function optimizationViewFromResult(result: RunResult | null): OptimizationView | null {
+  const obs = result?.observables as Record<string, unknown> | undefined
+  if (!obs || typeof obs !== 'object') return null
+  // Must carry the signature fields of an OptimizationResult (not a measurement/counts observable).
+  const algo = obs['selected_algorithm']
+  if (typeof algo !== 'string') return null
+  const hasTraj = Array.isArray(obs['trajectory'])
+  const hasObjective = 'objective_value' in obs
+  if (!hasTraj && !hasObjective) return null
+  const conv = obs['convergence']
+  const term = obs['termination_reason']
+  const bp = obs['best_params']
+  return {
+    selected_algorithm: algo,
+    selection_rationale: typeof obs['selection_rationale'] === 'string' ? (obs['selection_rationale'] as string) : undefined,
+    objective_value: num(obs['objective_value']),
+    optimality_gap: num(obs['optimality_gap']),
+    convergence: typeof conv === 'string' ? conv : undefined,
+    termination_reason: typeof term === 'string' ? term : null,
+    trajectory: coerceTrajectory(obs['trajectory']),
+    best_params: Array.isArray(bp) ? (bp.filter((x) => typeof x === 'number') as number[]) : null,
+    solution: obs['solution'] ?? null,
+    constraints_satisfied: typeof obs['constraints_satisfied'] === 'boolean' ? (obs['constraints_satisfied'] as boolean) : null,
+    constraint_reports: coerceConstraintReports(obs['constraint_reports']),
+    backend: typeof obs['backend'] === 'string' ? (obs['backend'] as string) : null,
+    runtime_ms: num(obs['runtime_ms']),
+    provenance: typeof obs['provenance'] === 'string' ? (obs['provenance'] as string) : null,
+    qualification_note: typeof obs['qualification_note'] === 'string' ? (obs['qualification_note'] as string) : null,
+  }
+}
+
+/**
+ * Non-mutating normalization applied when a record enters the viewer: if the run is an
+ * optimization (its ``observables`` is an OptimizationResult) and ``result.optimization`` is not
+ * already populated, attach the derived {@link OptimizationView}. Returns the SAME record object
+ * when nothing changes (so fixtures/live records are never needlessly cloned or mutated).
+ */
+export function normalizeRecord(record: RunRecord | null): RunRecord | null {
+  if (!record || !record.result || record.result.optimization) return record
+  const opt = optimizationViewFromResult(record.result)
+  if (!opt) return record
+  return { ...record, result: { ...record.result, optimization: opt } }
+}
+
+/** True when a loaded run is a classical optimization (no quantum state to render). */
+export function isClassicalOptimization(result: RunResult | null): boolean {
+  if (!result) return false
+  return !!result.optimization && (result.n_qubits ?? 0) === 0
 }
 
 /** Wall-clock runtime of a run in milliseconds, or null if timestamps are unavailable. */

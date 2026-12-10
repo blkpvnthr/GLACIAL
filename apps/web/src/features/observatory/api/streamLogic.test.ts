@@ -1,13 +1,44 @@
 import { describe, it, expect } from 'vitest'
 import {
   shouldAccept, advanceCursor, appendBounded, isHeartbeat, statusFromEvent,
-  trajectoryPointFromEvent, isLiveResolved, modeAfterLifecycle,
+  trajectoryPointFromEvent, trajectoryPointsFromEvent, isLiveResolved, modeAfterLifecycle,
 } from './streamLogic'
 import type { AtlasEvent } from './types'
 
 function evt(partial: Partial<AtlasEvent>): AtlasEvent {
   return { seq: 1, run_id: 'r1', ts_ms: 0, schema: 'atlas.v1', kind: 'status', payload: {}, ...partial }
 }
+
+describe('trajectoryPointsFromEvent (optimization points[] batch)', () => {
+  it('expands a /optimize points[] payload into all points with gradient_norm', () => {
+    const e = evt({
+      kind: 'trajectory',
+      payload: {
+        algorithm: 'qaoa_gradient', objective: -2,
+        points: [
+          { iter: 0, objective: -1, gradient_norm: 0.9 },
+          { iter: 1, objective: -2, gradient_norm: 1e-9 },
+          { iter: 2, objective: 'nan' }, // malformed → dropped, never fabricated
+        ],
+      },
+    })
+    const pts = trajectoryPointsFromEvent(e)
+    expect(pts).toHaveLength(2)
+    expect(pts[0]).toEqual({ iter: 0, objective: -1, gradient_norm: 0.9 })
+    expect(pts[1].gradient_norm).toBeCloseTo(1e-9)
+  })
+  it('handles a top-level {iter,objective} event (future per-iteration path)', () => {
+    const pts = trajectoryPointsFromEvent(evt({ kind: 'trajectory', payload: { iter: 5, objective: 0.1 } }))
+    expect(pts).toEqual([{ iter: 5, objective: 0.1, gradient_norm: null }])
+  })
+  it('non-trajectory kind → []', () => {
+    expect(trajectoryPointsFromEvent(evt({ kind: 'status' }))).toEqual([])
+  })
+  it('back-compat: trajectoryPointFromEvent still reads a single top-level point', () => {
+    expect(trajectoryPointFromEvent(evt({ kind: 'trajectory', payload: { iter: 2, objective: 9 } })))
+      .toEqual({ iter: 2, objective: 9, gradient_norm: null })
+  })
+})
 
 describe('shouldAccept (seq dedup)', () => {
   it('accepts everything before any seq is seen', () => {
@@ -76,7 +107,7 @@ describe('statusFromEvent (lifecycle extraction)', () => {
 describe('trajectoryPointFromEvent (trajectory accumulation)', () => {
   it('extracts numeric iter/objective from a trajectory event', () => {
     expect(trajectoryPointFromEvent(evt({ kind: 'trajectory', payload: { iter: 3, objective: -1.25 } })))
-      .toEqual({ iter: 3, objective: -1.25 })
+      .toMatchObject({ iter: 3, objective: -1.25 }) // gradient_norm added (null) is a benign enrichment
   })
   it('returns null for non-trajectory kinds or missing/non-numeric fields', () => {
     expect(trajectoryPointFromEvent(evt({ kind: 'status', payload: { iter: 1, objective: 2 } }))).toBeNull()

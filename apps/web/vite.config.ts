@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { configDefaults, defineConfig } from 'vitest/config'
 import { fileURLToPath, URL } from 'node:url'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -13,6 +13,11 @@ export default defineConfig({
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
+  },
+  // Vitest runs UNIT tests only; the Playwright acceptance suite under e2e/ is a separate runner
+  // (`npm run e2e`) and must not be collected by vitest (its *.spec.ts would otherwise be picked up).
+  test: {
+    exclude: [...configDefaults.exclude, 'e2e/**'],
   },
   server: {
     proxy: {

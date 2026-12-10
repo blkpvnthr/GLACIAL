@@ -19,7 +19,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { fetchSavedExport, observatoryApi } from '../api/client'
 import { isTerminal } from '../api/types'
 import type {
-  ExperimentRequest, LayerView, ObservatoryMode, RunRecord, RunStatus,
+  ExperimentRequest, LayerView, ObservatoryMode, OptimizationRequest, RunRecord, RunStatus,
   SavedExperimentSummary, StateView,
 } from '../api/types'
 import { savedSummaryTitle } from '../savedLogic'
@@ -29,6 +29,7 @@ import { isLiveResolved } from '../api/streamLogic'
 import { usePolling } from '../../trading/api/hooks'
 import {
   highlightedGateIndices, layerStateView, gatesAppliedAtLayer, runtimeMs, isStateTruncated,
+  isClassicalOptimization,
 } from '../logic'
 import { ket, magnitude, phaseOf, probabilityOf } from '../api/quantum'
 import { SAMPLE_RUNS } from '../fixtures'
@@ -41,9 +42,13 @@ import { VerificationPanel } from '../components/VerificationPanel'
 import { TelemetryPanel } from '../components/TelemetryPanel'
 import { PlaybackControls } from '../components/PlaybackControls'
 import { AlgorithmSelector } from '../components/AlgorithmSelector'
+import { OptimizationEditor } from '../components/OptimizationEditor'
+import { OptimizationVisualization } from '../components/OptimizationVisualization'
 import '../observatory.css'
 
 type Source = 'fixture' | 'live'
+type SubmitMode = 'experiment' | 'optimization'
+type LiveKind = 'experiment' | 'optimization'
 
 function reqField(record: RunRecord | null, key: string): string | null {
   const r = record?.request as Record<string, unknown> | undefined
@@ -140,7 +145,7 @@ interface HistoryProps {
   currentMode: ObservatoryMode
   // saved-row actions
   onReplaySaved: (r: RunRecord) => void
-  onEnterLive: (runId: string, req: ExperimentRequest | null, status?: RunStatus) => void
+  onEnterLive: (runId: string, req: ExperimentRequest | null, status?: RunStatus, kind?: LiveKind) => void
 }
 
 /**
@@ -154,7 +159,7 @@ function SavedExperiments({ currentRecord, currentSource, currentMode, onReplayS
   currentSource: Source
   currentMode: ObservatoryMode
   onReplaySaved: (r: RunRecord) => void
-  onEnterLive: (runId: string, req: ExperimentRequest | null, status?: RunStatus) => void
+  onEnterLive: (runId: string, req: ExperimentRequest | null, status?: RunStatus, kind?: LiveKind) => void
 }) {
   const [saved, setSaved] = useState<SavedExperimentSummary[]>([])
   const [savedErr, setSavedErr] = useState<string | null>(null)
@@ -205,7 +210,9 @@ function SavedExperiments({ currentRecord, currentSource, currentMode, onReplayS
     setBusy(s.run_id); setNotice(null)
     try {
       const rec = await observatoryApi.rerunSaved(s.run_id)
-      onEnterLive(rec.run_id, { algorithm: s.algorithm ?? '', qubits: s.qubits ?? 0 }, rec.status)
+      const kind: LiveKind = s.kind === 'optimization' ? 'optimization' : 'experiment'
+      onEnterLive(rec.run_id, { algorithm: s.algorithm ?? (kind === 'optimization' ? 'optimization' : ''), qubits: s.qubits ?? 0 },
+        rec.status, kind)
     } catch (e) { setNotice(e instanceof Error ? e.message : 'rerun failed') }
     finally { setBusy(null) }
   }
@@ -341,9 +348,11 @@ export default function QuantumObservatoryPage() {
   const [source, setSource] = useState<Source>('fixture')
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [submitMode, setSubmitMode] = useState<SubmitMode>('experiment')
   // The currently-streaming run (live_execution). Null → the live stream is idle.
   const [liveRunId, setLiveRunId] = useState<string | null>(null)
   const [liveReq, setLiveReq] = useState<ExperimentRequest | null>(null)
+  const [liveKind, setLiveKind] = useState<LiveKind>('experiment')
   const finalizingRef = useRef(false)
 
   // Subscribe to the backend WS proxy the moment there is a live run (buffer-replay → no missed
@@ -404,12 +413,13 @@ export default function QuantumObservatoryPage() {
   // Enter live_execution for a run and OPEN THE STREAM IMMEDIATELY (before any event is missed).
   // Shared by fresh submits AND by "Rerun" of a saved experiment (which already re-submitted the
   // stored request to ATLAS and hands us the NEW run_id).
-  const enterLive = (runId: string, req: ExperimentRequest | null, status?: RunStatus) => {
+  const enterLive = (runId: string, req: ExperimentRequest | null, status?: RunStatus, kind: LiveKind = 'experiment') => {
     setSubmitError(null)
     finalizingRef.current = false
     setRecord(null)          // the live view supersedes any prior recorded run
     setSource('live')
     setLiveReq(req)
+    setLiveKind(kind)
     setMode('live_execution')
     setLiveRunId(runId)
     setSubmitting(true)
@@ -430,9 +440,25 @@ export default function QuantumObservatoryPage() {
     finalizingRef.current = false
     try {
       const rec = await observatoryApi.submitExperiment(req)
-      enterLive(rec.run_id, req, rec.status)
+      enterLive(rec.run_id, req, rec.status, 'experiment')
     } catch (e) {
       setSubmitError(e instanceof Error ? e.message : 'experiment submission failed')
+      setSubmitting(false)
+    }
+  }
+
+  // Submit a user-formulated mathematical optimization. It flows through the SAME live→recorded
+  // machinery as an experiment (same run_id/WS/persistence) — only the submit endpoint differs.
+  const submitOptimization = async (req: OptimizationRequest) => {
+    setSubmitting(true)
+    setSubmitError(null)
+    finalizingRef.current = false
+    try {
+      const rec = await observatoryApi.submitOptimization(req)
+      const label = req.permitted_algorithms?.[0] ?? 'optimization'
+      enterLive(rec.run_id, { algorithm: label, qubits: 0 }, rec.status, 'optimization')
+    } catch (e) {
+      setSubmitError(e instanceof Error ? e.message : 'optimization submission failed')
       setSubmitting(false)
     }
   }
@@ -440,6 +466,10 @@ export default function QuantumObservatoryPage() {
   const liveMode = mode === 'live_execution'
   const result = record?.result ?? null
   const nQubits = result?.n_qubits ?? 0
+  // The center visualization is the classical optimization workspace (no Q-sphere) when the run is
+  // an optimization — known live from the submit kind, and from the normalized result once recorded.
+  const optView = liveMode ? liveKind === 'optimization' : isClassicalOptimization(result)
+  const recordedIters = result?.optimization?.trajectory.length ?? 0
   const sel = layerStateView(record, layerIndex)
   const highlighted = highlightedGateIndices(result?.layers ?? [], sel.position)
   const appliedGates = gatesAppliedAtLayer(result?.layers ?? [], sel.position)
@@ -466,7 +496,9 @@ export default function QuantumObservatoryPage() {
           label="Iteration"
           value={liveMode
             ? (stream.trajectory.length ? `iter ${stream.trajectory[stream.trajectory.length - 1].iter}` : '—')
-            : (sel.total ? `${sel.position + 1} / ${sel.total}  ·  ${appliedGates} gates` : '—')}
+            : optView
+              ? (recordedIters ? `${recordedIters} iters` : '—')
+              : (sel.total ? `${sel.position + 1} / ${sel.total}  ·  ${appliedGates} gates` : '—')}
         />
         <StripItem label="Runtime" value={!liveMode && rtMs != null ? `${rtMs} ms` : '—'} />
         <div className="obs-strip__item" style={{ marginLeft: 'auto' }}>
@@ -508,13 +540,33 @@ export default function QuantumObservatoryPage() {
               <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>No experiment loaded.</div>
             )}
           </Card>
-          <AlgorithmSelector onSubmit={submit} submitting={submitting} error={submitError} />
+          <div className="obs-submit-toggle" role="tablist" aria-label="Submission mode">
+            <button role="tab" aria-selected={submitMode === 'experiment'}
+              className={`obs-submit-toggle__btn ${submitMode === 'experiment' ? 'obs-submit-toggle__btn--active' : ''}`}
+              onClick={() => setSubmitMode('experiment')}>Quantum experiment</button>
+            <button role="tab" aria-selected={submitMode === 'optimization'}
+              className={`obs-submit-toggle__btn ${submitMode === 'optimization' ? 'obs-submit-toggle__btn--active' : ''}`}
+              onClick={() => setSubmitMode('optimization')}>Optimization</button>
+          </div>
+          {submitMode === 'experiment'
+            ? <AlgorithmSelector onSubmit={submit} submitting={submitting} error={submitError} />
+            : <OptimizationEditor onSubmit={submitOptimization} submitting={submitting} error={submitError} />}
         </div>
 
-        {/* center: the dominant Q-sphere */}
+        {/* center: the dominant Q-sphere — or the optimization workspace for classical workloads */}
         <div className="obs-col obs-col--center">
-          <QSphere state={sel.state} nQubits={nQubits} label={sel.label} selectedBasis={selectedBasis} onSelect={selectBasis} />
-          <PlaybackControls />
+          {optView ? (
+            <OptimizationVisualization
+              result={result}
+              liveTrajectory={liveMode ? stream.trajectory : undefined}
+              live={liveMode}
+            />
+          ) : (
+            <>
+              <QSphere state={sel.state} nQubits={nQubits} label={sel.label} selectedBasis={selectedBasis} onSelect={selectBasis} />
+              <PlaybackControls />
+            </>
+          )}
         </div>
 
         {/* right: telemetry + inspector + measurements */}

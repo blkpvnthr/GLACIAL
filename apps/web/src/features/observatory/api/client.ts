@@ -13,8 +13,8 @@ import { isSupabaseConfigured, supabase } from '@/lib/supabase/client'
 import { useTradingUi } from '../../trading/store'
 import { wsUrl as tradingWsUrl } from '../../trading/api/client'
 import type {
-  Capabilities, Envelope, ExperimentRequest, ObservatoryTelemetry, RunRecord,
-  SavedExperimentSummary, SavedIntegrity,
+  Capabilities, Envelope, ExperimentRequest, ObservatoryTelemetry, OptimizationRequest,
+  OptimizeCapabilities, RunRecord, SavedExperimentSummary, SavedIntegrity,
 } from './types'
 import { parseExportFilename } from '../savedLogic'
 
@@ -117,6 +117,12 @@ export const observatoryApi = {
   /** Submit a new experiment; returns the initial (non-terminal) RunRecord to poll. */
   submitExperiment: (req: ExperimentRequest, signal?: AbortSignal) =>
     request<RunRecord>('/experiments', { method: 'POST', body: JSON.stringify(req) }, signal),
+  /** ATLAS-discovered optimization capabilities (algorithms/kinds/objectives). Never hardcoded. */
+  optimizeCapabilities: (signal?: AbortSignal) =>
+    request<OptimizeCapabilities>('/optimize/capabilities', undefined, signal),
+  /** Submit a mathematical-optimization workload; returns a RunRecord (same lifecycle as experiments). */
+  submitOptimization: (req: OptimizationRequest, signal?: AbortSignal) =>
+    request<RunRecord>('/optimize', { method: 'POST', body: JSON.stringify(req) }, signal),
   /** Fetch a run (including its full RunResult once terminal). */
   getRun: (id: string, signal?: AbortSignal) =>
     request<RunRecord>(`/runs/${encodeURIComponent(id)}`, undefined, signal),

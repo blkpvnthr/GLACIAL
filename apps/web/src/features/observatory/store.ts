@@ -9,7 +9,7 @@
  */
 import { create } from 'zustand'
 import type { ObservatoryMode, RunRecord } from './api/types'
-import { clampLayerIndex } from './logic'
+import { clampLayerIndex, normalizeRecord } from './logic'
 
 export interface ObservatoryState {
   record: RunRecord | null
@@ -42,7 +42,10 @@ export const useObservatory = create<ObservatoryState>()((set, get) => ({
   speed: 1.5,
   mode: 'recorded_playback',
 
-  setRecord: (record) => {
+  setRecord: (incoming) => {
+    // Normalize optimization runs (observables → result.optimization) at the single entry point,
+    // so every consumer (Q-sphere swap, convergence panel, classify) sees a populated view.
+    const record = normalizeRecord(incoming)
     const prev = get().record
     const count = layerCountOf(record)
     if (record && prev && record.run_id === prev.run_id) {

@@ -126,3 +126,43 @@
 
 .cengine .obs-split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-lg); align-items: start; }
 @media (max-width: 1024px) { .cengine .obs-split { grid-template-columns: 1fr; } }
+
+/* ---- submit-mode toggle (quantum experiment ↔ optimization) ---- */
+.cengine .obs-submit-toggle {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 10px;
+  background: var(--surface-2); border: 1px solid var(--divider); border-radius: 8px; padding: 3px;
+}
+.cengine .obs-submit-toggle__btn {
+  font-size: 11.5px; padding: 6px 8px; border-radius: 6px; border: 1px solid transparent;
+  background: transparent; color: var(--text-secondary); cursor: pointer; font-family: var(--font-family);
+}
+.cengine .obs-submit-toggle__btn--active {
+  background: var(--surface); color: var(--text-primary); border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* ---- optimization workspace (classical computational visualization) ---- */
+.cengine .obs-opt__workspace { min-height: 420px; }
+.cengine .obs-opt__stats {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px;
+}
+@media (max-width: 680px) { .cengine .obs-opt__stats { grid-template-columns: repeat(2, 1fr); } }
+.cengine .obs-opt__stat {
+  display: flex; flex-direction: column; gap: 2px; padding: 6px 8px;
+  background: var(--surface); border: 1px solid var(--divider); border-radius: 6px;
+}
+.cengine .obs-opt__stat-label {
+  font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted);
+}
+.cengine .obs-opt__stat-value { font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cengine .obs-opt__block { margin-top: 10px; border-top: 1px solid var(--divider); padding-top: 8px; }
+.cengine .obs-opt__block-title {
+  font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); margin-bottom: 4px;
+}
+.cengine .obs-opt__params, .cengine .obs-opt__solution {
+  font-size: 11px; color: var(--text-secondary); word-break: break-all;
+  background: var(--surface); border: 1px solid var(--divider); border-radius: 6px; padding: 6px 8px;
+}
+.cengine .obs-opt__constraint { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+.cengine .obs-opt__errors { background: var(--surface); border: 1px solid var(--negative); border-radius: 6px; padding: 6px 8px; }
+.cengine .obs-opt__errors > div { padding: 1px 0; }

@@ -20,7 +20,7 @@ import { wsUrl } from './client'
 import type { AtlasEvent, RunStatus } from './types'
 import {
   advanceCursor, appendBounded, isHeartbeat, isLiveResolved, shouldAccept,
-  statusFromEvent, trajectoryPointFromEvent, type TrajectoryPoint,
+  statusFromEvent, trajectoryPointsFromEvent, type TrajectoryPoint,
 } from './streamLogic'
 
 export type StreamStatus = 'connecting' | 'open' | 'closed'
@@ -131,8 +131,8 @@ export function useObservatoryStream({ runId, enabled = true, maxEvents = 500 }:
           setLifecycle(nextStatus)
           if (isLiveResolved(nextStatus)) terminalRef.current = true // run done → stop reconnecting
         }
-        const pt = trajectoryPointFromEvent(frame)
-        if (pt) setTrajectory((prev) => [...prev, pt])
+        const pts = trajectoryPointsFromEvent(frame)
+        if (pts.length) setTrajectory((prev) => prev.concat(pts))
       }
       ws.onclose = () => {
         setStatus('closed')

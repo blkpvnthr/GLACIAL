@@ -110,13 +110,61 @@ export interface OptimizationTrajectoryPoint {
   gradient_norm?: number | null
   parameters?: number[] | null
 }
+/** A single hard-constraint satisfaction record (ATLAS OptimizationResult.constraint_reports). */
+export interface ConstraintReport {
+  name: string
+  satisfied: boolean
+  detail: string
+}
 export interface OptimizationView {
   selected_algorithm?: string
+  selection_rationale?: string
   objective_value?: number | null
   optimality_gap?: number | null
   convergence?: string               // "optimal"|"converged"|"budget_exhausted"|"failed"
   termination_reason?: string | null
   trajectory: OptimizationTrajectoryPoint[]
+  // Richer genuine fields extracted from the ATLAS OptimizationResult (never fabricated):
+  best_params?: number[] | null
+  solution?: unknown                 // free-form (selected indices / weights / assignment)
+  constraints_satisfied?: boolean | null
+  constraint_reports?: ConstraintReport[]
+  backend?: string | null
+  runtime_ms?: number | null
+  provenance?: string | null
+  qualification_note?: string | null
+}
+
+// ─── mathematical-optimization submission (CP6; mirrors ATLAS atlas.optimize.v1 request) ───
+/** Objective sense. */
+export type ObjectiveSense = 'minimize' | 'maximize'
+
+/**
+ * A math-optimization request forwarded to ATLAS `POST /optimize` through the GLACIAL proxy. The
+ * ``objective`` is a type-tagged ATLAS Objective (qubo / feature_selection / continuous /
+ * multi_objective / expert_weight / registered). ``budgets.external_spend_usd`` is ALWAYS 0 — the
+ * backend proxy pins it regardless and rejects any nonzero spend (zero-cost policy).
+ */
+export interface OptimizationRequest {
+  workload: string                                   // an ATLAS OptimizationKind (snake_case)
+  objective: Record<string, unknown>                 // type-tagged ATLAS Objective
+  permitted_algorithms?: string[]                    // empty / omitted ⇒ ATLAS auto-selects
+  seed?: number
+  budgets?: { runtime_ms?: number; memory_bytes?: number; external_spend_usd: 0 }
+  experiment_id?: string
+  input_fingerprint?: string
+  reproducibility?: Record<string, unknown>
+  contract?: string
+}
+
+/** ATLAS-discovered optimization capabilities (GET /optimize/capabilities). Never hardcoded. */
+export interface OptimizeCapabilities {
+  contract?: string
+  algorithms: string[]        // e.g. exact, greedy, simulated_annealing, qaoa, nelder_mead_multistart
+  kinds: string[]             // workload families (feature_selection, multi_objective, …)
+  objectives: string[]        // qubo, feature_selection, continuous, multi_objective, …
+  compute_endpoints?: string[]
+  data_access?: string
 }
 
 export interface RunResult {

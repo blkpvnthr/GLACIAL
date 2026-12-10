@@ -65,22 +65,51 @@ export function statusFromEvent(evt: Pick<AtlasEvent, 'kind' | 'payload'>): RunS
   return null
 }
 
-export interface TrajectoryPoint { iter: number; objective: number }
+export interface TrajectoryPoint { iter: number; objective: number; gradient_norm?: number | null }
+
+/** Coerce one trajectory record (`{iter, objective, gradient_norm?}`) or null if non-numeric. */
+function coerceTrajectoryPoint(p: unknown): TrajectoryPoint | null {
+  const r = p as { iter?: unknown; objective?: unknown; gradient_norm?: unknown } | undefined
+  const iter = r?.iter
+  const objective = r?.objective
+  if (typeof iter !== 'number' || !Number.isFinite(iter)) return null
+  if (typeof objective !== 'number' || !Number.isFinite(objective)) return null
+  const g = r?.gradient_norm
+  const gradient_norm = typeof g === 'number' && Number.isFinite(g) ? g : null
+  return { iter, objective, gradient_norm }
+}
 
 /**
  * Extract an optimization trajectory point from a `trajectory` event, or null when the payload
- * lacks numeric `iter`/`objective`. Never invents a curve — only genuine relayed points.
+ * lacks numeric `iter`/`objective`. Never invents a curve — only genuine relayed points. Kept for
+ * back-compat; prefer {@link trajectoryPointsFromEvent}, which also handles a `points[]` batch.
  */
 export function trajectoryPointFromEvent(
   evt: Pick<AtlasEvent, 'kind' | 'payload'>,
 ): TrajectoryPoint | null {
   if (evt.kind !== 'trajectory') return null
-  const p = evt.payload as { iter?: unknown; objective?: unknown } | undefined
-  const iter = p?.iter
-  const objective = p?.objective
-  if (typeof iter !== 'number' || !Number.isFinite(iter)) return null
-  if (typeof objective !== 'number' || !Number.isFinite(objective)) return null
-  return { iter, objective }
+  return coerceTrajectoryPoint(evt.payload)
+}
+
+/**
+ * Extract ALL trajectory points from a `trajectory` event. ATLAS's `/optimize` emits a single
+ * `trajectory` event whose `payload.points` is the full (bounded) trajectory array; a future
+ * per-iteration path may instead emit one event with top-level `{iter, objective}`. This handles
+ * BOTH: a `points[]` batch is expanded; otherwise the top-level payload is coerced to one point.
+ * Non-numeric records are dropped (never fabricated), so `[]` means "no genuine points here".
+ */
+export function trajectoryPointsFromEvent(
+  evt: Pick<AtlasEvent, 'kind' | 'payload'>,
+): TrajectoryPoint[] {
+  if (evt.kind !== 'trajectory') return []
+  const payload = evt.payload as { points?: unknown } | undefined
+  if (Array.isArray(payload?.points)) {
+    return payload.points
+      .map(coerceTrajectoryPoint)
+      .filter((p): p is TrajectoryPoint => p != null)
+  }
+  const single = coerceTrajectoryPoint(evt.payload)
+  return single ? [single] : []
 }
 
 /** True once a live run's lifecycle has reached a terminal status (completed/failed/…). */

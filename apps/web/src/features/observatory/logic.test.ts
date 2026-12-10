@@ -2,8 +2,9 @@ import { describe, it, expect } from 'vitest'
 import {
   clampLayerIndex, topNProbabilities, highlightedGateIndices, gatesAppliedAtLayer,
   circuitDepth, layerStateView, isStateTruncated, runtimeMs,
+  optimizationViewFromResult, normalizeRecord, isClassicalOptimization,
 } from './logic'
-import type { GateView, LayerView, RunRecord, StateView } from './api/types'
+import type { GateView, LayerView, RunRecord, RunResult, StateView } from './api/types'
 
 describe('clampLayerIndex', () => {
   it('clamps into [0, count-1]', () => {
@@ -145,5 +146,78 @@ describe('runtimeMs', () => {
   })
   it('null record → null', () => {
     expect(runtimeMs(null)).toBeNull()
+  })
+})
+
+// ─── optimization result normalization (CP6) ─────────────────────────────────────────────
+function optResult(observables: Record<string, unknown>, nQubits = 0): RunResult {
+  return {
+    n_qubits: nQubits,
+    circuit: { n_qubits: nQubits, gates: [] },
+    requested_backend: 'native', selected_backend: 'rust.native', executing_backend: 'rust.native',
+    requested_representation: 'n/a', selected_representation: 'n/a', actual_representation: 'n/a',
+    precision: 'f64', layers: [],
+    final_state: { amplitudes: [], probabilities: [], phases: [], truncated: true },
+    observables, verification: null, cost_usd: 0, evidence_hash: null, provenance: 'test',
+  }
+}
+
+const OPT_OBS = {
+  selected_algorithm: 'qaoa_gradient',
+  objective_value: -2.0,
+  optimality_gap: 0.0,
+  convergence: 'converged',
+  termination_reason: 'gradient_converged',
+  trajectory: [
+    { iter: 0, objective: -1.0, gradient_norm: 0.9 },
+    { iter: 1, objective: -2.0, gradient_norm: 1e-9 },
+  ],
+  best_params: [0.8, 2.7],
+  solution: { assignment: [true, false, true] },
+  constraints_satisfied: true,
+  constraint_reports: [{ name: 'cardinality', satisfied: true, detail: 'ok' }],
+  backend: 'rust.native', runtime_ms: 4,
+}
+
+describe('optimizationViewFromResult', () => {
+  it('reshapes observables into an OptimizationView (genuine fields only)', () => {
+    const v = optimizationViewFromResult(optResult(OPT_OBS))
+    expect(v).not.toBeNull()
+    expect(v!.selected_algorithm).toBe('qaoa_gradient')
+    expect(v!.objective_value).toBe(-2.0)
+    expect(v!.optimality_gap).toBe(0.0)
+    expect(v!.trajectory).toHaveLength(2)
+    expect(v!.trajectory[1].gradient_norm).toBeCloseTo(1e-9)
+    expect(v!.best_params).toEqual([0.8, 2.7])
+    expect(v!.constraint_reports[0].name).toBe('cardinality')
+  })
+  it('returns null for a non-optimization observable (e.g. measurement counts)', () => {
+    expect(optimizationViewFromResult(optResult({ counts: { '000': 10 } }))).toBeNull()
+  })
+  it('null result → null', () => {
+    expect(optimizationViewFromResult(null)).toBeNull()
+  })
+})
+
+describe('normalizeRecord', () => {
+  function rec(result: RunResult | null): RunRecord {
+    return {
+      run_id: 'opt-1', kind: 'optimization', status: 'completed', request: {},
+      created_ms: 1, updated_ms: 2, started_ms: 1, completed_ms: 2, error: null, result,
+    }
+  }
+  it('attaches result.optimization for an optimization run (non-mutating)', () => {
+    const r = rec(optResult(OPT_OBS))
+    const n = normalizeRecord(r)
+    expect(n!.result!.optimization).toBeTruthy()
+    expect(r.result!.optimization).toBeUndefined() // original untouched
+    expect(isClassicalOptimization(n!.result)).toBe(true)
+  })
+  it('leaves a non-optimization record unchanged (same reference)', () => {
+    const r = rec(optResult({ counts: {} }))
+    expect(normalizeRecord(r)).toBe(r)
+  })
+  it('null → null', () => {
+    expect(normalizeRecord(null)).toBeNull()
   })
 })
