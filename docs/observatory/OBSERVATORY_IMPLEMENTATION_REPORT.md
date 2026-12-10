@@ -8,9 +8,12 @@ stays in ATLAS and is consumed through a versioned interface. No fabricated comp
 - GLACIAL (frontend + backend): `/Users/blkpvnthr/GLACIAL` @ `feature/quantum-observatory`
 - ATLAS (Rust compute service): `/Users/blkpvnthr/Desktop/ATLAS` @ `feature/observatory-live-telemetry`
 
-**Status:** CP0–CP4 implemented and **live-verified**; CP5 (security + Playwright acceptance +
-this report) in progress. Nothing pushed, merged, or deployed; no trading/live-execution paths
-touched; zero external cost preserved end-to-end.
+**Status:** CP0–CP5 implemented and **live-verified**. CP6 (mathematical-optimization workspace,
+live visualization, comparative benchmarking, QAOA numerical qualification, full browser A–H
+acceptance) and CP7 (release readiness) are complete — see the consolidated
+**`OBSERVATORY_FINAL_REPORT.md`** for the final state, regression totals, benchmarks, and the
+production-readiness determination. Nothing pushed, merged, or deployed; no trading/live-execution
+paths touched; zero external cost preserved end-to-end.
 
 ---
 
