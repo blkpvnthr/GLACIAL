@@ -57,6 +57,17 @@ class RoleInsufficient(Forbidden):
     code = "role_insufficient"
 
 
+# ── M7 universe entitlement denials ──
+class UniverseLimitExceeded(Forbidden):
+    # saved-universe count exceeds the plan's allowance (entitlement → 403)
+    code = "universe_limit_exceeded"
+
+
+class UniverseSymbolLimitExceeded(ApiError):
+    # a universe would exceed the uniform 30-symbol cap (request content → 422)
+    status, code = 422, "universe_symbol_limit_exceeded"
+
+
 class UpstreamUnavailable(ApiError):
     status, code = 503, "upstream_unavailable"
 

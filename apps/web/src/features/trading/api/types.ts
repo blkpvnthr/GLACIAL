@@ -2,6 +2,16 @@
 
 export type DataState = 'ok' | 'stale' | 'unavailable'
 
+// ── Market-data provenance (M7). Optional so existing (trading) consumers are unaffected;
+// market-data endpoints populate them so the UI can label genuine source honestly. ──
+export type Feed = 'sip' | 'iex'
+export type Latency = 'realtime' | 'delayed' | 'historical'
+export type DiscoverySource =
+  | 'market_wide'      // genuinely market-wide Alpaca screener/movers (entitled)
+  | 'cengine_scanner'  // C-Engine scanner ranked universe (NEVER relabeled market-wide)
+  | 'active_universe'  // currently-active trading universe (read-only)
+  | 'user_selected'    // the user's draft/selection
+
 export interface Envelope<T> {
   account: string
   state: DataState
@@ -9,6 +19,11 @@ export interface Envelope<T> {
   source: string
   detail: string | null
   data: T
+  // M7 provenance (optional, backward-compatible)
+  feed?: Feed | null
+  latency?: Latency | null
+  discovery_source?: DiscoverySource | null
+  notes?: string[] | null
 }
 
 export interface AccountInfo {

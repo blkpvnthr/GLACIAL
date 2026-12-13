@@ -42,8 +42,12 @@ from .errors import (
     UpstreamUnavailable,
     WriteDisabled,
 )
+from .contracts.universe import UniverseRepository
 from .observatory_store import ObservatoryStore
 from .repo import MembershipRepository
+from .routes.market_data import build_market_data_router
+from .routes.universes import build_universe_router
+from .universe_repo import InMemoryUniverseRepository, PostgresUniverseRepository
 from .security.assurance import AAL, assurance_from_claims
 from .security.jwt_verify import JwtError, JwtVerifier
 from .security.principal import Principal
@@ -87,6 +91,7 @@ def create_app(
     adapter: Optional[CEngineReadOnlyAdapter] = None,
     atlas: Optional[AtlasObservatoryAdapter] = None,
     observatory_store: Optional[ObservatoryStore] = None,
+    universe_repo: Optional[UniverseRepository] = None,
 ) -> FastAPI:
     settings = settings or load_settings()
     verifier = verifier or _build_verifier(settings)
@@ -112,6 +117,15 @@ def create_app(
     # own persistence — ATLAS remains the authoritative COMPUTE engine.
     if observatory_store is None:
         observatory_store = ObservatoryStore(settings.observatory_db_path)
+
+    # M7.3 trading-universe persistence (Supabase, service role). A caller-injected repo (tests)
+    # always wins; otherwise use Postgres when a DSN is configured, else fall back to the in-memory
+    # repo so the app boots WITHOUT a live database (directive: do not require a live DB to boot).
+    if universe_repo is None:
+        if settings.universe_db_dsn:
+            universe_repo = PostgresUniverseRepository(settings.universe_db_dsn)
+        else:
+            universe_repo = InMemoryUniverseRepository()
 
     # Centralized authorization boundary (directive §6/§8). Deterministic; routes inject now().
     authz = (AuthorizationService(repo, reauth_max_age_seconds=settings.reauth_max_age_seconds)
@@ -335,6 +349,26 @@ def create_app(
                 yield f"data: {json.dumps(evt)}\n\n"
 
         return StreamingResponse(gen(), media_type="text/event-stream")
+
+    # M7.2 read-only market-data proxy routes. Declared BEFORE the catch-all so explicit
+    # market-data paths (clock/snapshots/bars/catalog/movers/scanner/screen/quote/assets/
+    # universe/active/watchlist/portfolio history/feeds) are matched instead of falling
+    # through to 'unavailable'. Market data is READ — the M1 write rail does not gate it.
+    app.include_router(build_market_data_router(
+        adapter=adapter, current_tenant=current_tenant,
+        authorize_account=_authorize_account, unavailable=_unavailable))
+
+    # M7.3 trading-universe persistence routes (/api/universes/*). These are WRITES to GLACIAL's
+    # OWN user data (Supabase), like user preferences — NOT trading order flow — so they are
+    # governed by neither the M1 `read_only` write rail nor the M0 live-trading boundary. Tenant
+    # plan is resolved server-side from the membership repo so the repository enforces the count
+    # limit against the correct allowance. Declared before the /api/trading catch-all.
+    def _plan_for_tenant(tenant_id: str) -> Optional[str]:
+        ent = repo.entitlement_for(tenant_id) if repo else None
+        return ent.plan if ent else None
+
+    app.include_router(build_universe_router(
+        universe_repo=universe_repo, current_tenant=current_tenant, plan_for=_plan_for_tenant))
 
     # Remaining read surfaces have no M2 backend yet → honest 'unavailable' (never fabricated).
     @app.get("/api/trading/{account}/{sub:path}")

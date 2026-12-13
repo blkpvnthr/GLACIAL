@@ -31,6 +31,10 @@ class Settings:
     # ATLAS's run store is in-memory; GLACIAL persists the authoritative RunRecord here so a
     # user's saved experiments survive a browser reload AND an ATLAS restart.
     observatory_db_path: str = "./state/observatory.sqlite"
+    # M7.3 trading-universe persistence. Service-role Postgres DSN for GLACIAL's OWN Supabase
+    # project (universes/snapshots). Server-side only; NEVER exposed to the browser. When empty,
+    # the app falls back to the in-memory universe repository so it boots without a live DB.
+    universe_db_dsn: str = ""
     # M1 safety rails.
     read_only: bool = True             # M1 is strictly read-only (no writes)
     fixture_mode: bool = False         # serve recorded gateway fixtures (M1 verification)
@@ -70,6 +74,7 @@ def load_settings(env: Optional[dict] = None) -> Settings:
         atlas_base_url=e.get("ATLAS_BASE_URL", "http://127.0.0.1:8099"),
         atlas_api_token=e.get("ATLAS_API_TOKEN", "dev"),
         observatory_db_path=e.get("GLACIAL_OBSERVATORY_DB", "./state/observatory.sqlite"),
+        universe_db_dsn=e.get("GLACIAL_UNIVERSE_DB_DSN", "") or e.get("GLACIAL_DATABASE_URL", ""),
         obs_max_qubits=int(e.get("GLACIAL_OBS_MAX_QUBITS", "20") or "20"),
         obs_record_layers_max_qubits=int(e.get("GLACIAL_OBS_RECORD_LAYERS_MAX_QUBITS", "20") or "20"),
         obs_max_shots=int(e.get("GLACIAL_OBS_MAX_SHOTS", "1000000") or "1000000"),

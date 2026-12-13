@@ -37,6 +37,9 @@ class AuthzReason(str, Enum):
     TRADING_NOT_AUTHORIZED = "trading_not_authorized"
     MFA_REQUIRED = "mfa_required"
     REAUTH_REQUIRED = "reauth_required"
+    # M7 universe construction (entitlement-scoped; see entitlements/policy.py)
+    UNIVERSE_LIMIT_EXCEEDED = "universe_limit_exceeded"
+    UNIVERSE_SYMBOL_LIMIT_EXCEEDED = "universe_symbol_limit_exceeded"
 
 
 # Reason → HTTP status. 401 is reserved for authentication (handled before authorization);
