@@ -16,6 +16,7 @@ export interface ObservatoryState {
   layerIndex: number
   selectedBasis: number | null
   playing: boolean
+  loop: boolean   // autonomous observation: wrap playback at the end instead of stopping
   speed: number // layer transitions per second
   mode: ObservatoryMode
 
@@ -25,6 +26,7 @@ export interface ObservatoryState {
   selectBasis: (basis: number | null) => void
   setPlaying: (playing: boolean) => void
   togglePlaying: () => void
+  setLoop: (loop: boolean) => void
   setSpeed: (speed: number) => void
   setMode: (mode: ObservatoryMode) => void
   reset: () => void
@@ -39,6 +41,7 @@ export const useObservatory = create<ObservatoryState>()((set, get) => ({
   layerIndex: 0,
   selectedBasis: null,
   playing: false,
+  loop: false,
   speed: 1.5,
   mode: 'recorded_playback',
 
@@ -53,12 +56,14 @@ export const useObservatory = create<ObservatoryState>()((set, get) => ({
       set({ record, layerIndex: clampLayerIndex(get().layerIndex, Math.max(count, 1)) })
       return
     }
-    // New run (or cleared): show the final evolved state first; playback starts paused at the end.
+    // New run (or cleared). In autonomous loop mode, start at the first layer and auto-play (the
+    // continuous animated window). In manual mode, show the final evolved state first, paused.
+    const looping = get().loop
     set({
       record,
-      layerIndex: count > 0 ? count - 1 : 0,
+      layerIndex: looping && count > 0 ? 0 : (count > 0 ? count - 1 : 0),
       selectedBasis: null,
-      playing: false,
+      playing: looping && count > 0,
     })
   },
 
@@ -71,9 +76,10 @@ export const useObservatory = create<ObservatoryState>()((set, get) => ({
   selectBasis: (basis) => set({ selectedBasis: basis }),
   setPlaying: (playing) => set({ playing }),
   togglePlaying: () => set((s) => ({ playing: !s.playing })),
+  setLoop: (loop) => set({ loop }),
   setSpeed: (speed) => set({ speed }),
   setMode: (mode) => set({ mode }),
 
   reset: () =>
-    set({ record: null, layerIndex: 0, selectedBasis: null, playing: false, mode: 'recorded_playback' }),
+    set({ record: null, layerIndex: 0, selectedBasis: null, playing: false, loop: false, mode: 'recorded_playback' }),
 }))

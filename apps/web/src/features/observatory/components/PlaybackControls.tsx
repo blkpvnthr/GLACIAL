@@ -33,7 +33,12 @@ export function PlaybackControls() {
     const id = window.setInterval(() => {
       const s = useObservatory.getState()
       const n = s.record?.result?.layers?.length ?? 0
-      if (s.layerIndex >= n - 1) { s.setPlaying(false); return }
+      if (s.layerIndex >= n - 1) {
+        // At the end: loop back to the start (autonomous continuous animation) or stop (manual).
+        if (s.loop && n > 0) { s.setLayerIndex(0); return }
+        s.setPlaying(false)
+        return
+      }
       s.stepLayer(1)
     }, Math.max(90, 1000 / speed))
     return () => window.clearInterval(id)

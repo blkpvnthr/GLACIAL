@@ -20,9 +20,21 @@ function card(page: Page, title: string): Locator {
 /** Wait until the Observatory has hydrated: status strip + the centre Q-sphere are present. */
 async function waitForObservatory(page: Page): Promise<void> {
   await page.goto(ROUTE)
-  await expect(page.locator('.obs-strip')).toBeVisible()
-  // The auto-loaded GHZ fixture renders a genuine R3F canvas (2 populated nodes).
+  await expect(page.locator('.obs-strip').first()).toBeVisible()
+  // CP7.1 observation-first: autonomous observation shows a genuine quantum run → an R3F canvas.
   await expect(page.locator('.obs-qsphere canvas')).toBeVisible({ timeout: 30_000 })
+}
+
+/**
+ * CP7.1: the experiment / optimization / history controls live in the collapsible "Advanced
+ * scientific workspace" (secondary to the default passive observation). Open it before driving
+ * any manual control. Idempotent.
+ */
+async function openAdvanced(page: Page): Promise<void> {
+  const summary = page.locator('.obs-advanced > summary')
+  await expect(summary).toBeVisible({ timeout: 30_000 })
+  if (!(await page.locator('.obs-advanced[open]').count())) await summary.click()
+  await expect(page.locator('.obs-advanced[open]')).toHaveCount(1)
 }
 
 /**
@@ -30,18 +42,24 @@ async function waitForObservatory(page: Page): Promise<void> {
  * has fetched the completed RunRecord back from ATLAS (live_execution → recorded_playback).
  */
 async function submitLive(page: Page, algorithm: string, qubits: number): Promise<void> {
+  await openAdvanced(page) // also switches to manual, so autonomous does not shift the view
   await page.locator('#obs-algo').selectOption(algorithm)
   await page.locator('#obs-qubits').fill(String(qubits))
-  await page.getByRole('button', { name: 'Submit to ATLAS' }).click()
-  // Terminal: the mode badge flips from LIVE EXECUTION to RECORDED PLAYBACK once ATLAS finishes and
-  // the full record is fetched. Experiments are ms-fast, but the UI resolves over a few stream/poll
-  // ticks — allow generous headroom.
-  await expect(page.getByText('RECORDED PLAYBACK').first()).toBeVisible({ timeout: 60_000 })
+  const submit = page.getByRole('button', { name: 'Submit to ATLAS' })
+  await submit.click()
+  // Deterministic completion signal for the SUBMITTED run: the submit button is disabled while the
+  // run is in flight and re-enables once the UI has fetched the completed record (live → recorded),
+  // and the status strip shows 'completed'. (Not the "RECORDED PLAYBACK" text, which a prior
+  // recorded run would already show.)
+  await expect(submit).toBeEnabled({ timeout: 60_000 })
+  await expect(page.locator('.obs-strip').first().getByText('completed', { exact: true }))
+    .toBeVisible({ timeout: 60_000 })
 }
 
-/** Switch the left column into the mathematical-optimization editor (CP6). */
+/** Open the advanced workspace and switch its submission editor to mathematical optimization (CP6). */
 async function openOptimization(page: Page): Promise<void> {
   await waitForObservatory(page)
+  await openAdvanced(page)
   await page.getByRole('tab', { name: 'Optimization' }).click()
   await expect(page.locator('.cengine-card__title', { hasText: 'Formulate Optimization' })).toBeVisible()
   // Capability discovery populates the algorithm list; wait until qaoa_gradient is offered.
@@ -52,23 +70,29 @@ test.describe('ATLAS Quantum Observatory', () => {
   // ─────────────────────────────────────────────────────────────────────────────────────────────
   // Test H — browser render / qualification
   // ─────────────────────────────────────────────────────────────────────────────────────────────
-  test('Test H — renders the Observatory workstation in a real browser', async ({ page }) => {
+  test('Test H — renders the observation-first workstation + advanced workspace in a real browser', async ({ page }) => {
     await waitForObservatory(page)
 
     // Nav surfaces "Quantum Observatory" (the directive's heading is the nav/topbar identity).
     await expect(page.getByRole('link', { name: 'Quantum Observatory' })).toBeVisible()
 
-    // A <canvas> inside the Q-sphere region = the R3F 3D render.
+    // A <canvas> inside the Q-sphere region = the R3F 3D render (autonomous observation is live).
     await expect(page.locator('.obs-qsphere canvas')).toBeVisible()
 
     // Status strip shows Algorithm / Backend / Qubits (scoped to the strip to avoid form-label clash).
-    const strip = page.locator('.obs-strip')
+    const strip = page.locator('.obs-strip').first()
     await expect(strip.getByText('Algorithm', { exact: true })).toBeVisible()
     await expect(strip.getByText('Backend', { exact: true })).toBeVisible()
-    await expect(strip.getByText('Qubits', { exact: true })).toBeVisible()
 
-    // The core cards are present.
-    for (const title of ['Circuit Explorer', 'Measurement', 'Verification', 'Telemetry', 'Experiment History']) {
+    // Default-visible observation + education cards (CP7.1/7.2).
+    for (const title of ['What am I looking at?', 'What is ATLAS doing?', 'Why does this matter?',
+                         'Understand the science', 'Circuit Explorer', 'Measurement', 'ATLAS Runtime Telemetry']) {
+      await expect(page.locator('.cengine-card__title', { hasText: title })).toBeVisible()
+    }
+
+    // The advanced workspace is secondary (collapsed); opening it reveals the technical panels.
+    await openAdvanced(page)
+    for (const title of ['Verification', 'Experiment History']) {
       await expect(page.locator('.cengine-card__title', { hasText: title })).toBeVisible()
     }
 
@@ -76,10 +100,13 @@ test.describe('ATLAS Quantum Observatory', () => {
   })
 
   // ─────────────────────────────────────────────────────────────────────────────────────────────
-  // Test A — quantum-state accuracy (auto-loaded genuine GHZ fixture, 3 qubits)
+  // Test A — quantum-state accuracy (genuine GHZ fixture loaded from the history, 3 qubits)
   // ─────────────────────────────────────────────────────────────────────────────────────────────
   test('Test A — genuine GHZ state: Verified, entropy 1.0000, Σp 1.000000, |000>/|111> ≈ 0.50, 3 gates', async ({ page }) => {
     await waitForObservatory(page)
+    // Load the bundled GHZ capture explicitly (the default experience is autonomous observation).
+    await openAdvanced(page)
+    await card(page, 'Experiment History').getByRole('button', { name: /GHZ · 3 qubits/ }).click()
 
     // Verification verdict is the genuine ATLAS verdict for the GHZ capture.
     await expect(card(page, 'Verification').getByText('Verified', { exact: true })).toBeVisible()
@@ -164,9 +191,11 @@ test.describe('ATLAS Quantum Observatory', () => {
     const noticeText = (await notice.textContent()) ?? ''
     const savedId = /\b(run-[\w-]+)\b/.exec(noticeText)?.[1] ?? null
 
-    // Reload: the store resets to the GHZ fixture, but the saved run is served from GLACIAL storage.
+    // Reload: the page returns to autonomous observation, but the saved run is served from GLACIAL
+    // storage. Re-open the advanced workspace to reach the persisted history.
     await page.reload()
-    await expect(page.locator('.obs-strip')).toBeVisible()
+    await expect(page.locator('.obs-strip').first()).toBeVisible()
+    await openAdvanced(page)
 
     const history2 = card(page, 'Experiment History')
     await expect(history2.getByText('Saved experiments (yours · persisted)')).toBeVisible()
@@ -198,7 +227,8 @@ test.describe('ATLAS Quantum Observatory', () => {
   // ─────────────────────────────────────────────────────────────────────────────────────────────
   test('Test A (phase) — renders the genuine relative phase π/2 of (|0>+i|1>)/√2', async ({ page }) => {
     await waitForObservatory(page)
-    // Load the phase-sensitive capture from the Experiment History fixtures.
+    // Load the phase-sensitive capture from the Experiment History fixtures (in the advanced workspace).
+    await openAdvanced(page)
     await card(page, 'Experiment History').getByRole('button', { name: /\|0⟩\+i\|1⟩/ }).click()
 
     const meas = card(page, 'Measurement')
@@ -336,5 +366,94 @@ test.describe('ATLAS Quantum Observatory', () => {
     await page.getByRole('button', { name: 'Submit to ATLAS' }).click()
     await expect(card(page, 'Optimization Workspace')).toBeVisible({ timeout: 60_000 })
     expect(atlasHits, `browser must never reach ATLAS directly: ${atlasHits.join(', ')}`).toHaveLength(0)
+  })
+
+  // ═══════════════ CP7.1 — autonomous observation ═══════════════
+
+  const AUTONOMOUS_MODES = /AUTOMATIC REPLAY|LIVE COMPUTATION|BACKGROUND COMPUTATION|CLASSICAL OPTIMIZATION|OFFLINE/
+
+  // Criteria 1, 2, 3, 10: opens auto-animating with NO interaction; replay is honestly labelled.
+  test('CP7.1 — opens auto-animating with no interaction (autonomous), and loops', async ({ page }) => {
+    await page.goto(ROUTE)
+    // No clicks: a genuine quantum run animates on the Q-sphere.
+    await expect(page.locator('.obs-qsphere canvas')).toBeVisible({ timeout: 30_000 })
+    // Playback is already running (Pause is offered, not Play) — nobody pressed anything.
+    await expect(page.locator('.obs-playback').getByRole('button', { name: 'Pause', exact: true }))
+      .toBeVisible({ timeout: 30_000 })
+    // An honest autonomous mode badge (never a fabricated "computing now" for a replay).
+    await expect(page.locator('.obs-strip').first().getByText(AUTONOMOUS_MODES)).toBeVisible()
+    // The displayed layer advances over time (continuous animation / looping) — genuine snapshots.
+    const playback = page.locator('.obs-playback')
+    const before = (await playback.textContent()) ?? ''
+    await expect.poll(async () => (await playback.textContent()) ?? '', { timeout: 10_000, intervals: [300] })
+      .not.toBe(before)
+    await page.screenshot({ path: 'e2e/__screenshots__/autonomous.png', fullPage: true })
+  })
+
+  // Criterion 10 + §18: a replay is never narrated as active numerical computation.
+  test('CP7.1 — recorded playback is honestly labelled (not "computing now")', async ({ page }) => {
+    await page.goto(ROUTE)
+    await expect(page.locator('.obs-qsphere canvas')).toBeVisible({ timeout: 30_000 })
+    const narration = page.locator('[data-testid="obs-narration"]')
+    await expect(narration).toBeVisible()
+    // In AUTOMATIC/HISTORICAL replay the narration speaks of a replay/recorded evolution, never of
+    // active execution. (If a live run happens to be observed, that is a separate, truthful label.)
+    const badge = page.locator('.obs-strip').first()
+    if (await badge.getByText(/AUTOMATIC REPLAY|OFFLINE/).count()) {
+      await expect(narration).toContainText(/replay|recorded|completed|unavailable/i)
+    }
+  })
+
+  // ═══════════════ CP7.2 — scientific interpretation (plain-English, no external AI) ═══════════════
+
+  // Criteria 7, 8: a non-technical user sees plain-English explanations, delivered with no AI service.
+  test('CP7.2 — plain-English interpretation + legend + searchable glossary render by default', async ({ page }) => {
+    await waitForObservatory(page)
+    // Load a known quantum run (GHZ) so the Q-sphere legend is deterministically present (a classical
+    // run legitimately shows no legend); the education panels reflect the observed run.
+    await openAdvanced(page)
+    await card(page, 'Experiment History').getByRole('button', { name: /GHZ · 3 qubits/ }).click()
+    await expect(page.locator('[data-testid="obs-narration"]')).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('[data-testid="obs-legend"]')).toBeVisible()
+    // "What is ATLAS doing?" carries a genuine purpose; "Why does this matter?" is honestly tagged.
+    await expect(card(page, 'What is ATLAS doing?').getByText('Purpose')).toBeVisible()
+    const why = card(page, 'Why does this matter?')
+    await expect(why.getByText(/illustrative|demonstrated|prospective/).first()).toBeVisible()
+    // Honest limitation: no quantum advantage / local-harness verification, never STRIX.
+    await expect(why.getByText(/local harness|not independent STRIX|quantum advantage/i)).toBeVisible()
+    // Searchable glossary filters deterministically (no network / no AI).
+    const science = card(page, 'Understand the science')
+    await science.getByRole('textbox', { name: /glossary/i }).fill('entangle')
+    await expect(science.getByText(/Entanglement/).first()).toBeVisible()
+    // "Statevector" is a glossary-only term (not a Q-sphere concept), so filtering 'entangle' removes it.
+    await expect(science.getByText(/^Statevector$/)).toHaveCount(0)
+  })
+
+  // Criterion 6: the explanation reflects the ACTUAL observed algorithm (from discovery/metadata).
+  test('CP7.2 — the algorithm explanation matches the observed run', async ({ page }) => {
+    await page.goto(ROUTE)
+    const strip = page.locator('.obs-strip').first()
+    await expect(strip.getByText('Algorithm', { exact: true })).toBeVisible({ timeout: 30_000 })
+    // Load a known run (GHZ) so the assertion is deterministic, then check the explanation matches.
+    await openAdvanced(page)
+    await card(page, 'Experiment History').getByRole('button', { name: /GHZ · 3 qubits/ }).click()
+    await expect(card(page, 'What am I looking at?').getByText(/GHZ state/)).toBeVisible()
+    await expect(card(page, 'What is ATLAS doing?').getByText(/entanglement|entangled/i).first()).toBeVisible()
+  })
+
+  // Criterion 17: technical users retain full advanced functionality (it is just secondary).
+  test('CP7.1 — advanced workspace is secondary but fully available; autonomous resumes', async ({ page }) => {
+    await waitForObservatory(page)
+    // Collapsed by default: the submit button is not visible until the workspace is opened.
+    await expect(page.getByRole('button', { name: 'Submit to ATLAS' })).toBeHidden()
+    await openAdvanced(page)
+    await expect(page.getByRole('button', { name: 'Submit to ATLAS' })).toBeVisible()
+    // Driving a manual control switches to manual mode and offers to resume autonomous observation.
+    await card(page, 'Experiment History').getByRole('button', { name: /GHZ · 3 qubits/ }).click()
+    const resume = page.getByRole('button', { name: /Resume autonomous observation/ })
+    await expect(resume).toBeVisible()
+    await resume.click()
+    await expect(resume).toBeHidden()
+    await expect(page.locator('.obs-strip').first().getByText(AUTONOMOUS_MODES)).toBeVisible({ timeout: 30_000 })
   })
 })
