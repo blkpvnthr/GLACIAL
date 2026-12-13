@@ -1,0 +1,143 @@
+/*
+ * M7 Market Data Screening Engine styles. Extends the authoritative `.cengine` design
+ * system (features/trading/theme.css) — light-grey + turquoise, JetBrains Mono, dense.
+ * All classes are `.md-*` and live inside the `.cengine` shell, inheriting its tokens.
+ *
+ * One justified token extension: `--scanner` (amber) exists ONLY to visually distinguish
+ * C-Engine scanner-derived results from genuine market-wide data (directive §2/§3 — scanner
+ * results must never read as market-wide). Everything else reuses existing tokens.
+ */
+.cengine {
+  --scanner: #8a6a00;       /* AA-legible amber on the light surface */
+  --scanner-soft: color-mix(in srgb, var(--scanner) 12%, var(--surface));
+  --md-card-h: 184px;
+  --md-chart-h: 58px;
+}
+
+/* ---------- toolbar: timeframe, chart-type, search, result count ---------- */
+.md-toolbar { display: flex; align-items: center; gap: var(--sp-md); flex-wrap: wrap; }
+.md-toolbar__spacer { flex: 1 1 auto; }
+.md-search { position: relative; flex: 1 1 260px; max-width: 420px; }
+.md-search input { padding-left: 28px; }
+.md-search svg { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); color: var(--text-muted); }
+.md-count { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+/* ---------- discovery category chips ---------- */
+.md-discovery { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+.md-chip {
+  font-family: var(--font-family); font-size: 11.5px; white-space: nowrap; cursor: pointer;
+  padding: 5px 11px; border-radius: 999px; border: 1px solid var(--card-border);
+  background: var(--surface); color: var(--text-secondary); transition: background .12s, color .12s, border-color .12s;
+}
+.md-chip:hover { background: var(--hover); color: var(--text-primary); }
+.md-chip[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #05222a; font-weight: 600; }
+.md-chip__n { margin-left: 6px; font-variant-numeric: tabular-nums; opacity: .7; }
+
+/* ---------- screen filters drawer ---------- */
+.md-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-md); }
+.md-filters .cengine-field input { font-variant-numeric: tabular-nums; }
+.md-filter-unavail { font-size: 10.5px; color: var(--text-muted); font-style: italic; }
+
+/* ---------- the chart-card grid (dynamic, ~4-up on wide desktops) ---------- */
+.md-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(258px, 1fr)); gap: var(--sp-md); align-items: start; }
+
+/* ---------- security card ---------- */
+.md-card {
+  position: relative; background: var(--surface); border: 1px solid var(--card-border);
+  border-radius: var(--card-radius); padding: var(--sp-md); min-height: var(--md-card-h);
+  display: flex; flex-direction: column; gap: var(--sp-sm); cursor: pointer;
+  transition: border-color .15s ease, box-shadow .15s ease, background .15s ease;
+}
+.md-card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--card-border)); box-shadow: 0 2px 8px rgba(48,52,59,.07); }
+.md-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.md-card--selected {
+  border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 2px 10px color-mix(in srgb, var(--accent) 22%, transparent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+.md-card--stale { opacity: .82; }
+
+.md-card__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-sm); }
+.md-card__id { min-width: 0; }
+.md-card__ticker { font-size: 14px; font-weight: 700; letter-spacing: .02em; }
+.md-card__name { font-size: 10.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
+
+.md-card__price-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-sm); }
+.md-card__price { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.md-card__chg { font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+
+.md-chart { height: var(--md-chart-h); margin: 2px -2px; }
+.md-chart--empty { display: flex; align-items: center; justify-content: center; color: var(--text-muted); font-size: 10.5px; border: 1px dashed var(--divider); border-radius: 6px; }
+
+.md-card__foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: auto; }
+.md-vol { font-size: 10.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+
+/* ---------- selection checkbox (top-right of card) ---------- */
+.md-check {
+  flex: 0 0 auto; width: 20px; height: 20px; border-radius: 5px; border: 1.5px solid var(--card-border);
+  background: var(--surface); display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; transition: background .12s, border-color .12s; color: transparent; padding: 0;
+}
+.md-check:hover { border-color: var(--accent); }
+.md-check:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.md-check--on { background: var(--accent); border-color: var(--accent); color: #05222a; }
+
+/* ---------- provenance chips ---------- */
+.md-prov { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 4px;
+  font-size: 9.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; border: 1px solid var(--card-border); white-space: nowrap; }
+.md-prov--sip { color: #0b7c8c; border-color: color-mix(in srgb, var(--accent) 50%, var(--card-border)); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.md-prov--iex { color: var(--text-secondary); background: var(--surface-2); }
+.md-prov--market { color: #0b7c8c; border-color: color-mix(in srgb, var(--accent) 50%, var(--card-border)); }
+.md-prov--scanner { color: var(--scanner); border-color: color-mix(in srgb, var(--scanner) 45%, var(--card-border)); background: var(--scanner-soft); }
+.md-prov--active { color: var(--positive); border-color: color-mix(in srgb, var(--positive) 40%, var(--card-border)); }
+.md-prov--delayed { color: var(--scanner); }
+
+/* unavailable metric: a dim dash, never a fabricated number */
+.md-unavail { color: var(--text-muted); font-style: italic; }
+
+/* ---------- Trading Universe panel ---------- */
+.md-universe { display: flex; flex-direction: column; gap: var(--sp-md); position: sticky; top: var(--sp-lg); }
+.md-universe__head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-sm); }
+.md-universe__name { font-size: 13px; font-weight: 600; background: none; border: none; color: var(--text-primary); font-family: var(--font-family); width: 100%; padding: 2px 0; }
+.md-universe__name:focus { outline: none; border-bottom: 1px solid var(--accent); }
+.md-universe__count { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.md-universe__dist { display: flex; gap: 6px; flex-wrap: wrap; }
+.md-universe__list { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow: auto; }
+.md-urow { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-sm); padding: 5px 6px; border-radius: 6px; }
+.md-urow:hover { background: var(--hover); }
+.md-urow__sym { font-weight: 600; font-size: 12px; }
+.md-urow__px { font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.md-urow__rm { border: none; background: none; color: var(--text-muted); cursor: pointer; padding: 2px; border-radius: 4px; line-height: 0; }
+.md-urow__rm:hover { color: var(--negative); background: color-mix(in srgb, var(--negative) 10%, transparent); }
+.md-universe__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.md-universe__limit { font-size: 10.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.md-universe__limit--over { color: var(--negative); }
+
+/* ---------- expanded chart modal ---------- */
+.md-modal-backdrop { position: fixed; inset: 0; background: rgba(32,36,43,.5); backdrop-filter: blur(2px); z-index: 60; display: flex; align-items: center; justify-content: center; padding: var(--sp-lg); }
+.md-modal { background: var(--background); border: 1px solid var(--card-border); border-radius: var(--card-radius); width: min(960px, 100%); max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; }
+.md-modal__head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-md); padding: var(--sp-md) var(--sp-lg); border-bottom: 1px solid var(--divider); }
+.md-modal__body { padding: var(--sp-lg); display: flex; flex-direction: column; gap: var(--sp-md); overflow: auto; }
+.md-modal__chart { height: 380px; }
+.md-modal__vol { height: 110px; }
+.md-modal__ohlc { display: flex; gap: var(--sp-lg); font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--text-secondary); flex-wrap: wrap; }
+.md-x { border: none; background: none; cursor: pointer; color: var(--text-muted); padding: 4px; border-radius: 6px; line-height: 0; }
+.md-x:hover { background: var(--hover); color: var(--text-primary); }
+
+/* ---------- layout: screener + universe rail ---------- */
+.md-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--sp-lg); align-items: start; }
+.md-layout--collapsed { grid-template-columns: minmax(0, 1fr) 0; }
+.md-rail-toggle { position: sticky; top: var(--sp-lg); }
+
+@media (max-width: 1024px) {
+  .md-layout, .md-layout--collapsed { grid-template-columns: 1fr; }
+  .md-universe { position: static; }
+}
+
+/* skeleton shimmer for lazy chart load */
+.md-skel { background: linear-gradient(90deg, var(--surface-2) 25%, var(--hover) 37%, var(--surface-2) 63%); background-size: 400% 100%; animation: md-shimmer 1.3s ease infinite; border-radius: 6px; }
+@keyframes md-shimmer { 0% { background-position: 100% 0; } 100% { background-position: 0 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .md-card, .md-chip, .md-check, .md-btn { transition: none; }
+  .md-skel { animation: none; }
+}

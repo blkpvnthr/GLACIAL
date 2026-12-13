@@ -27,6 +27,10 @@ import { useTradingUi } from '../store'
 const BASE = (import.meta.env.VITE_GLACIAL_API_BASE ?? '/api') as string
 const API = `${BASE.replace(/\/$/, '')}/trading`
 
+// Exported so sibling features (market-data M7) reuse the SAME auth discipline + origin
+// without duplicating the Supabase-token / X-Tenant-Id logic or falling back to fabrication.
+export const API_BASE = BASE.replace(/\/$/, '')
+
 export class TradingApiError extends Error {
   status: number
   code: string
@@ -38,7 +42,7 @@ export class TradingApiError extends Error {
   }
 }
 
-async function authHeader(): Promise<Record<string, string>> {
+export async function authHeader(): Promise<Record<string, string>> {
   const headers: Record<string, string> = {}
   // Authorized tenant context (validated server-side against the user's memberships).
   const tenantId = useTradingUi.getState().tenantId
