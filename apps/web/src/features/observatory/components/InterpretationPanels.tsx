@@ -5,7 +5,7 @@
  * are tagged, limitations are shown, and classical runs never get a quantum explanation.
  */
 import { useMemo, useState } from 'react'
-import type { OptimizationView, RunRecord } from '../api/types'
+import type { OptimizationView } from '../api/types'
 import type { AlgorithmExplanation } from '../education'
 import {
   BROADER_APPLICATIONS, EDUCATIONAL_MODULES, FINANCIAL_APPLICATIONS, QSPHERE_CONCEPTS, QSPHERE_LEGEND,
