@@ -15,7 +15,7 @@ async function go<T>(path: string, init?: RequestInit, signal?: AbortSignal): Pr
     res = await fetch(`${API_BASE}${path}`, {
       ...init,
       signal,
-      headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}), ...auth },
+      headers: { 'Content-Type': 'application/json', ...init?.headers, ...auth },
     })
   } catch (err) {
     if ((err as Error)?.name === 'AbortError') throw err
