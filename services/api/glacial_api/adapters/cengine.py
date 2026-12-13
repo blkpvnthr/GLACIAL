@@ -13,10 +13,17 @@ touched.
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import Any, Optional, Protocol
+from urllib.parse import urlencode
 
 from ..errors import CrossTenantDenied, UpstreamUnavailable
 from ..repo import MembershipRepository
+
+
+def _unavailable_env(account: str, detail: str) -> dict[str, Any]:
+    """Honest 'unavailable' envelope (never fabricated). Mirrors the backend's shape."""
+    return {"account": account, "state": "unavailable", "as_of_ns": None,
+            "source": "glacial-backend", "detail": detail, "data": None}
 
 
 class GatewayTransport(Protocol):
@@ -94,3 +101,105 @@ class CEngineReadOnlyAdapter:
     def runtime_status(self, tenant_id: str, account: str) -> Any:
         self._authorize_account(tenant_id, account)
         return self._t.get_json(f"/api/trading/{account}/runtime/status")
+
+    # ──────────────────────────── M7 market-data read-only proxy ────────────────────────────
+    # Each method forwards (read-only) to the opsgateway market-data path and returns the
+    # upstream Envelope dict VERBATIM — including the M7 provenance fields
+    # (feed/latency/discovery_source/notes). On upstream failure it returns an honest
+    # 'unavailable' envelope; it NEVER fabricates data. Account-scoped methods authorize the
+    # account against the tenant's OWN account set FIRST (outside the try) so a cross-tenant
+    # denial surfaces as a real 403 rather than being masked as 'unavailable'.
+
+    def _market_get(self, path: str, account: str = "market") -> Any:
+        try:
+            return self._t.get_json(path)
+        except UpstreamUnavailable as exc:
+            return _unavailable_env(account, f"upstream unavailable: {type(exc).__name__}")
+        except Exception as exc:  # noqa: BLE001 — honest unavailable, never fabricated
+            return _unavailable_env(account, f"upstream unavailable: {type(exc).__name__}")
+
+    # ---- market-wide (not account-scoped) --------------------------------------
+    def clock(self) -> Any:
+        return self._market_get("/api/trading/clock", "market")
+
+    def snapshots(self, symbols: list[str], feed: Optional[str] = None) -> Any:
+        q: dict[str, Any] = {"symbols": ",".join(symbols)}
+        if feed:
+            q["feed"] = feed
+        return self._market_get("/api/trading/snapshots?" + urlencode(q), "market")
+
+    def bars(self, symbols: list[str], timeframe: str = "1D", feed: Optional[str] = None) -> Any:
+        q: dict[str, Any] = {"symbols": ",".join(symbols), "timeframe": timeframe}
+        if feed:
+            q["feed"] = feed
+        return self._market_get("/api/trading/bars?" + urlencode(q), "market")
+
+    def catalog(self, *, asset_class: Optional[str] = None, exchange: Optional[str] = None,
+                q: Optional[str] = None, cursor: Optional[str] = None,
+                limit: Optional[int] = None) -> Any:
+        params: dict[str, Any] = {}
+        if asset_class:
+            params["asset_class"] = asset_class
+        if exchange:
+            params["exchange"] = exchange
+        if q:
+            params["q"] = q
+        if cursor:
+            params["cursor"] = cursor
+        if limit is not None:
+            params["limit"] = limit
+        path = "/api/trading/catalog"
+        if params:
+            path += "?" + urlencode(params)
+        return self._market_get(path, "market")
+
+    def movers(self, category: str = "gainers", limit: Optional[int] = None) -> Any:
+        q: dict[str, Any] = {"category": category}
+        if limit is not None:
+            q["limit"] = limit
+        return self._market_get("/api/trading/movers?" + urlencode(q), "market")
+
+    def scanner(self, limit: Optional[int] = None) -> Any:
+        path = "/api/trading/scanner"
+        if limit is not None:
+            path += "?" + urlencode({"limit": limit})
+        return self._market_get(path, "market")
+
+    def screen(self, params: Optional[dict[str, Any]] = None) -> Any:
+        path = "/api/trading/screen"
+        if params:
+            path += "?" + urlencode(params)
+        return self._market_get(path, "market")
+
+    def assets_search(self, q: str) -> Any:
+        return self._market_get("/api/trading/assets/search?" + urlencode({"q": q}), "assets")
+
+    def quote(self, symbols: list[str], tenant_id: Optional[str] = None,
+              account: Optional[str] = None) -> Any:
+        q: dict[str, Any] = {"symbols": ",".join(symbols)}
+        if account:
+            if tenant_id is not None:
+                self._authorize_account(tenant_id, account)  # outside the try (real 403)
+            q["account"] = account
+        return self._market_get("/api/trading/quote?" + urlencode(q), account or "market")
+
+    # ---- account-scoped (authorized against the tenant's own accounts) ---------
+    def universe_active(self, tenant_id: str, account: str) -> Any:
+        self._authorize_account(tenant_id, account)
+        return self._market_get(
+            "/api/trading/universe/active?" + urlencode({"account": account}), account)
+
+    def watchlist(self, tenant_id: str, account: str) -> Any:
+        self._authorize_account(tenant_id, account)
+        return self._market_get(
+            "/api/trading/watchlist?" + urlencode({"account": account}), account)
+
+    def portfolio_history(self, tenant_id: str, account: str, timeframe: str = "1M") -> Any:
+        self._authorize_account(tenant_id, account)
+        return self._market_get(
+            f"/api/trading/{account}/portfolio/history?" + urlencode({"timeframe": timeframe}),
+            account)
+
+    def feeds(self, tenant_id: str, account: str) -> Any:
+        self._authorize_account(tenant_id, account)
+        return self._market_get(f"/api/trading/{account}/feeds", account)

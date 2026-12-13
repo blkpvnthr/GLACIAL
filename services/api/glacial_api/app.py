@@ -44,6 +44,7 @@ from .errors import (
 )
 from .observatory_store import ObservatoryStore
 from .repo import MembershipRepository
+from .routes.market_data import build_market_data_router
 from .security.assurance import AAL, assurance_from_claims
 from .security.jwt_verify import JwtError, JwtVerifier
 from .security.principal import Principal
@@ -335,6 +336,14 @@ def create_app(
                 yield f"data: {json.dumps(evt)}\n\n"
 
         return StreamingResponse(gen(), media_type="text/event-stream")
+
+    # M7.2 read-only market-data proxy routes. Declared BEFORE the catch-all so explicit
+    # market-data paths (clock/snapshots/bars/catalog/movers/scanner/screen/quote/assets/
+    # universe/active/watchlist/portfolio history/feeds) are matched instead of falling
+    # through to 'unavailable'. Market data is READ — the M1 write rail does not gate it.
+    app.include_router(build_market_data_router(
+        adapter=adapter, current_tenant=current_tenant,
+        authorize_account=_authorize_account, unavailable=_unavailable))
 
     # Remaining read surfaces have no M2 backend yet → honest 'unavailable' (never fabricated).
     @app.get("/api/trading/{account}/{sub:path}")
