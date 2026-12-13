@@ -13,6 +13,7 @@ const StrategiesPage = lazy(() => import('../features/trading/pages/StrategiesPa
 const RiskPage = lazy(() => import('../features/trading/pages/RiskPage'))
 const MarketDataPage = lazy(() => import('../features/trading/pages/MarketDataPage'))
 const QuantumObservatoryPage = lazy(() => import('../features/observatory/pages/QuantumObservatoryPage'))
+const StrategyLabLandingPage = lazy(() => import('../features/strategy-lab/pages/StrategyLabLandingPage'))
 
 // Auth "front door" — public and step-up flows (own full-screen branded layout).
 const LoginPage = lazy(() => import('../features/auth/pages/LoginPage'))
@@ -75,7 +76,11 @@ export const router = createBrowserRouter([
       { path: 'strategies', element: page(<StrategiesPage />) },
       { path: 'risk', element: page(<RiskPage />) },
       { path: 'market-data', element: page(<MarketDataPage />) },
-      { path: 'strategy-lab', element: <GatedPage title="Strategy Lab" track="A — Commercial product" milestone="M5" summary="Conversational AI strategy development with a declarative strategy specification, safe compilation, and spec-driven backtesting. Requires the strategy-spec architecture (next critical milestone) and the AI agent." /> },
+      // Documented brief URL `/engines/trading/market-data` is an alias to the same page.
+      { path: 'engines/trading/market-data', element: page(<MarketDataPage />) },
+      // M7.8 — read-only Strategy Lab landing that consumes an immutable universe snapshot.
+      // Downstream strategy/backtest/optimize/verify/promote are a declared roadmap (M5+), not built here.
+      { path: 'strategy-lab', element: page(<StrategyLabLandingPage />) },
       // Scientific & Computational.
       { path: 'quantum-observatory', element: page(<QuantumObservatoryPage />) },
       { path: 'observatory/strix', element: <GatedPage title="STRIX Scientific Observatory" track="B — STRIX verification" milestone="S4" summary="Transparent scientific & financial evidence verification over real STRIX events. Requires STRIX's verification event plane and (for scientific scope) scholarly ingestion to be wired — currently an implementation gap, not fabricated here." /> },

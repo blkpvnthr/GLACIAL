@@ -25,7 +25,7 @@ const NAV: NavGroup[] = [
     { to: '/terminal', label: 'Engine Terminal', icon: Terminal },
   ]},
   { title: 'Strategy Development', items: [
-    { to: '/strategy-lab', label: 'Strategy Lab', icon: FlaskConical, gated: true },
+    { to: '/strategy-lab', label: 'Strategy Lab', icon: FlaskConical },
     { to: '/strategies', label: 'Strategies', icon: Activity },
     { to: '/risk', label: 'Risk Management', icon: Shield },
     { to: '/market-data', label: 'Market Data', icon: Database },
