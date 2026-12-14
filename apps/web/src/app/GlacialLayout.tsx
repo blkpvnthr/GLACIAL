@@ -122,7 +122,7 @@ export default function GlacialLayout() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <img src="/glacial-mark.png" alt="" width={46} height={46}
                        style={{ display: 'block', flex: '0 0 46px', objectFit: 'contain' }} />
-                  <span style={{ fontSize: 22, fontWeight: 700, letterSpacing: '0.22em', color: 'var(--text, #1f2937)' }}>GLACIAL</span>
+                  <span style={{ fontSize: 18, fontWeight: 700, letterSpacing: '0.2em', color: 'var(--text, #1f2937)' }}>GLACIAL</span>
                 </div>
                 <div style={{ fontSize: 8, letterSpacing: '0.24em', color: 'var(--text-muted)', paddingLeft: 56 }}>FINANCIAL INTELLIGENCE</div>
               </div>
