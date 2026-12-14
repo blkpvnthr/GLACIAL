@@ -34,3 +34,5 @@ state/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+.vercel
+.env*

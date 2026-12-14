@@ -96,6 +96,44 @@ def heartbeat_frame() -> dict[str, Any]:
     return {"kind": "heartbeat", "ts_ms": int(time.time() * 1000)}
 
 
+# ─────────────────────────── SSE transport helpers (unit-tested) ───────────────────────────
+# The SSE endpoint re-emits the SAME relayed ATLAS frames as the WS proxy, for hosts where a
+# long-lived server WebSocket is unavailable (e.g. Vercel Functions). The frame's ``seq`` travels
+# as the SSE ``id:`` line so a reconnect resumes natively via the browser's ``Last-Event-ID``.
+def sse_pack(data: str, *, event_id: Optional[int] = None) -> str:
+    """Format a payload as one SSE event. Each line of ``data`` gets its own ``data:`` prefix
+    (per the SSE spec); an ``id:`` line is emitted only when ``event_id`` is given."""
+    lines = []
+    if event_id is not None:
+        lines.append(f"id: {event_id}")
+    lines.extend(f"data: {line}" for line in data.split("\n"))
+    return "\n".join(lines) + "\n\n"
+
+
+def sse_seq_from_frame(raw: str) -> Optional[int]:
+    """Extract a numeric ``seq`` from a raw JSON frame for the SSE ``id:`` line, else None.
+    Non-numeric (incl. bool), seq-less, and unparseable frames yield None (no id emitted)."""
+    try:
+        seq = json.loads(raw).get("seq")
+    except (ValueError, TypeError, AttributeError):
+        return None
+    if isinstance(seq, bool) or not isinstance(seq, int):
+        return None
+    return seq
+
+
+def sse_event(raw: str) -> str:
+    """Relay a raw upstream frame verbatim as an SSE event, using its ``seq`` as the resume id."""
+    return sse_pack(raw, event_id=sse_seq_from_frame(raw))
+
+
+def resume_from(last_event_id: Optional[str], after_seq_raw: Optional[str]) -> Optional[int]:
+    """Resolve the resume cursor: the ``Last-Event-ID`` header (native EventSource resume) wins
+    when valid, else the ``?after_seq`` query param; neither → None (full replay)."""
+    from_header = parse_after_seq(last_event_id)
+    return from_header if from_header is not None else parse_after_seq(after_seq_raw)
+
+
 # ─────────────────────────── socket helpers ───────────────────────────
 async def _safe_send_json(ws: WebSocket, payload: dict[str, Any]) -> bool:
     try:
@@ -258,3 +296,75 @@ async def handle(
 
     upstream_url = atlas_ws_url(atlas_base_url, run_id, ticket)
     await relay(websocket, upstream_url, run_id, after_seq)
+
+
+# ─────────────────────── SSE transport (wired from app.py; Vercel-compatible) ───────────────────────
+async def sse_stream(
+    run_id: str,
+    *,
+    after_seq: Optional[int],
+    atlas: Any,
+    atlas_base_url: str,
+):
+    """Yield the run's live telemetry as an SSE ``text/event-stream``.
+
+    Same server-side ATLAS mediation as :func:`handle` — the browser never holds the ATLAS URL
+    or token — but emitted as SSE events so it works on hosts without long-lived server
+    WebSockets (e.g. Vercel Functions). Authentication/authorization is enforced by the route's
+    dependency BEFORE this generator runs. Never raises: every failure path yields a single
+    honest ``error`` event (never fabricated data) and ends the stream.
+    """
+    import websockets
+
+    # ── adapter unconfigured (fixture_mode / no ATLAS) → single honest error event ──
+    if atlas is None:
+        yield sse_event(json.dumps(error_frame(run_id, "upstream_unavailable", "ATLAS not configured")))
+        return
+
+    # ── mint a single-use ws-ticket server-side (sync httpx → threadpool) ──
+    try:
+        ticket_resp = await run_in_threadpool(atlas.ws_ticket)
+        ticket = ticket_resp.get("ticket") if isinstance(ticket_resp, dict) else None
+    except Exception:  # noqa: BLE001 — UpstreamUnavailable and friends
+        ticket = None
+    if not ticket:
+        yield sse_event(json.dumps(error_frame(run_id, "upstream_unavailable", "ATLAS ticket unavailable")))
+        return
+
+    # ── open the upstream ATLAS WS server-side ──
+    upstream = None
+    try:
+        upstream = await asyncio.wait_for(
+            websockets.connect(atlas_ws_url(atlas_base_url, run_id, ticket),
+                               open_timeout=_UPSTREAM_OPEN_TIMEOUT),
+            timeout=_UPSTREAM_OPEN_TIMEOUT + 2.0,
+        )
+    except Exception:  # noqa: BLE001 — connect/timeout/handshake failure
+        yield sse_event(json.dumps(error_frame(run_id, "upstream_unavailable", "ATLAS stream unavailable")))
+        return
+
+    # ── relay upstream frames as SSE events; heartbeat on idleness; end when upstream closes ──
+    try:
+        while True:
+            try:
+                raw = await asyncio.wait_for(upstream.recv(), timeout=HEARTBEAT_SECONDS)
+            except asyncio.TimeoutError:
+                yield sse_pack(json.dumps(heartbeat_frame()))  # keepalive (not a run event)
+                continue
+            except Exception:  # noqa: BLE001 — ConnectionClosed* → upstream ended (terminal)
+                return
+            if isinstance(raw, (bytes, bytearray)):
+                try:
+                    raw = raw.decode("utf-8")
+                except Exception:  # noqa: BLE001
+                    continue
+            if not isinstance(raw, str):
+                continue
+            if not frame_after_seq_ok(raw, after_seq):
+                continue  # already-seen frame on a resume reconnect
+            yield sse_event(raw)  # verbatim relay, with seq as the resume id
+    finally:
+        try:
+            await upstream.close()
+        except Exception:  # noqa: BLE001
+            pass

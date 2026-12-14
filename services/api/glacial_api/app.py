@@ -629,4 +629,26 @@ def create_app(
             atlas_base_url=settings.atlas_base_url,
         )
 
+    # SSE transport for the SAME live telemetry — for hosts without long-lived server WebSockets
+    # (e.g. Vercel Functions). Authenticated via the Authorization header like every REST route
+    # (fetch-streams can set headers; the browser never holds the ATLAS URL or token). Resume via
+    # the Last-Event-ID header (native) or ?after_seq; the frame's seq is the SSE event id.
+    @app.get("/api/observatory/runs/{run_id}/events/sse")
+    async def obs_run_events_sse(
+        run_id: str,
+        request: Request,
+        _principal: Principal = Depends(current_principal),
+    ) -> StreamingResponse:
+        after_seq = observatory_ws.resume_from(
+            request.headers.get("last-event-id"), request.query_params.get("after_seq")
+        )
+        stream = observatory_ws.sse_stream(
+            run_id, after_seq=after_seq, atlas=atlas, atlas_base_url=settings.atlas_base_url,
+        )
+        return StreamingResponse(
+            stream,
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
+        )
+
     return app

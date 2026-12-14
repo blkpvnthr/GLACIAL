@@ -454,6 +454,47 @@ def test_error_and_heartbeat_frames():
     assert hb["kind"] == "heartbeat" and isinstance(hb["ts_ms"], int)
 
 
+# ═══════════ SSE transport: pure helpers (no socket) ═══════════
+# The SSE endpoint re-emits the SAME relayed ATLAS frames as the WS proxy, so the browser can
+# consume live telemetry on hosts where a long-lived server WebSocket is unavailable (e.g. Vercel
+# Functions). The seq travels as the SSE `id:` line so a reconnect resumes via Last-Event-ID.
+
+def test_sse_pack_formats_data_and_optional_id():
+    # Bare data → a single `data:` line terminated by a blank line.
+    assert observatory_ws.sse_pack("hello") == "data: hello\n\n"
+    # With an event id → an `id:` line precedes the data.
+    assert observatory_ws.sse_pack("hello", event_id=5) == "id: 5\ndata: hello\n\n"
+    # Multi-line payloads: EACH line gets its own `data:` prefix (SSE spec), never merged.
+    assert observatory_ws.sse_pack("a\nb") == "data: a\ndata: b\n\n"
+
+
+def test_sse_seq_from_frame_extracts_numeric_seq_only():
+    assert observatory_ws.sse_seq_from_frame('{"seq":7}') == 7
+    # No seq / unparseable / non-numeric (incl. bool) → None (no `id:` line emitted).
+    assert observatory_ws.sse_seq_from_frame('{"kind":"heartbeat"}') is None
+    assert observatory_ws.sse_seq_from_frame("not json") is None
+    assert observatory_ws.sse_seq_from_frame('{"seq":true}') is None
+
+
+def test_sse_event_relays_frame_verbatim_with_seq_as_id():
+    # A frame carrying a seq is relayed verbatim with its seq as the resume id.
+    raw = '{"seq":3,"kind":"status"}'
+    assert observatory_ws.sse_event(raw) == f"id: 3\ndata: {raw}\n\n"
+    # A seq-less frame (e.g. heartbeat) is still relayed, but without an id line.
+    hb = '{"kind":"heartbeat"}'
+    assert observatory_ws.sse_event(hb) == f"data: {hb}\n\n"
+
+
+def test_resume_from_prefers_last_event_id_header_then_after_seq_query():
+    # Last-Event-ID header (native EventSource resume) wins when valid.
+    assert observatory_ws.resume_from("7", "9") == 7
+    # Header absent/invalid → fall back to the ?after_seq query param.
+    assert observatory_ws.resume_from(None, "9") == 9
+    assert observatory_ws.resume_from("bad", "9") == 9
+    # Neither present → no resume filter.
+    assert observatory_ws.resume_from(None, None) is None
+
+
 # ═══════════ WebSocket proxy: route behaviour (TestClient; no live upstream) ═══════════
 
 def test_ws_unconfigured_adapter_sends_error_frame_then_closes():
@@ -484,6 +525,25 @@ def test_ws_invalid_token_rejected_at_handshake(client):
             "/api/observatory/runs/run-123/events?access_token=garbage"
         ) as ws:
             ws.receive_text()
+
+
+def test_sse_requires_auth(client):
+    # The SSE transport is authenticated exactly like the REST routes (Authorization header).
+    assert client.get("/api/observatory/runs/run-123/events/sse").status_code == 401
+
+
+def test_sse_unconfigured_adapter_emits_single_error_event():
+    # No adapter (fixture_mode): authenticate via the Authorization header, then receive the
+    # honest upstream_unavailable error as a single SSE `data:` event and a clean end-of-stream.
+    c = _make_client(with_adapter=False)
+    r = c.get("/api/observatory/runs/run-123/events/sse", headers=_auth("user-A"))
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/event-stream")
+    body = r.text
+    assert "data: " in body
+    # The error frame is relayed verbatim (never fabricated data).
+    assert '"code": "upstream_unavailable"' in body or '"code":"upstream_unavailable"' in body
+    assert '"run_id": "run-123"' in body or '"run_id":"run-123"' in body
 
 
 def test_ws_dev_anon_accepts_without_token_then_errors_when_unconfigured():
