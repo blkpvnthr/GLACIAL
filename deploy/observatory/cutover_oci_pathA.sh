@@ -168,6 +168,9 @@ DEBIAN_FRONTEND=noninteractive apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nginx certbot python3-certbot-nginx
 install -d -o www-data -g www-data /var/www/observatory
 rsync -a --delete /tmp/observatory-dist/ /var/www/observatory/
+# rsync preserves source perms; some assets (e.g. glacial-logo.png) may be 0600 on the build host,
+# which nginx (www-data) cannot read → 403. Force world-readable so every asset serves.
+chmod -R a+rX /var/www/observatory
 install -d /var/www/certbot
 
 # nginx site from the committed template, with glacial.cool + Supabase host substituted.
