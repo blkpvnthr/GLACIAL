@@ -13,11 +13,29 @@ touched.
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from typing import Any, Optional, Protocol
 from urllib.parse import urlencode
 
+from fastapi import Header
+
 from ..errors import CrossTenantDenied, UpstreamUnavailable
 from ..repo import MembershipRepository
+
+# Request-scoped Supabase bearer forwarded to the gateway. Set by the `bind_gateway_bearer`
+# async dependency so it propagates into the endpoint's task; read by HttpGatewayTransport.
+gateway_bearer: ContextVar[Optional[str]] = ContextVar("gateway_bearer", default=None)
+
+
+async def bind_gateway_bearer(authorization: Optional[str] = Header(default=None)) -> None:
+    """Capture the request bearer into `gateway_bearer`. MUST be an async dependency: FastAPI
+    runs it in the endpoint's task, so the ContextVar write is visible to the (sync) adapter/
+    httpx call inside the endpoint (sync deps run in a threadpool; BaseHTTPMiddleware runs the
+    endpoint in a separate task — neither would propagate)."""
+    if authorization and authorization.lower().startswith("bearer "):
+        gateway_bearer.set(authorization.split(" ", 1)[1].strip())
+    else:
+        gateway_bearer.set(None)
 
 
 def _unavailable_env(account: str, detail: str) -> dict[str, Any]:
@@ -56,8 +74,12 @@ class HttpGatewayTransport:
     def get_json(self, path: str) -> Any:
         import httpx
 
+        headers: dict[str, str] = {}
+        token = gateway_bearer.get()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
         try:
-            resp = httpx.get(f"{self._base}{path}", timeout=self._timeout)
+            resp = httpx.get(f"{self._base}{path}", headers=headers, timeout=self._timeout)
             resp.raise_for_status()
             return resp.json()
         except Exception as exc:  # noqa: BLE001
