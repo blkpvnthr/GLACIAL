@@ -117,7 +117,9 @@ User=glacial
 Group=glacial
 WorkingDirectory=/var/lib/glacial
 EnvironmentFile=/etc/glacial/glacial-api.env
-ExecStart=/opt/glacial/venv/bin/uvicorn glacial_api.app:create_app --factory --host 127.0.0.1 --port 8080 --workers 1
+# Use index:app (builds the owner repo from env); `create_app --factory` would wire repo=None → trading 403.
+Environment=PYTHONPATH=/opt/glacial/src
+ExecStart=/opt/glacial/venv/bin/uvicorn index:app --host 127.0.0.1 --port 8080 --workers 1
 Restart=on-failure
 RestartSec=3
 Nice=10

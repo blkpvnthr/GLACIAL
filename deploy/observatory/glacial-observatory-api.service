@@ -30,10 +30,12 @@ Group=glacial
 WorkingDirectory=/var/lib/glacial
 # Secrets (ATLAS_API_TOKEN) + Supabase config live here, mode 0600, never in the unit file.
 EnvironmentFile=/etc/glacial/glacial-api.env
-# `create_app` is an ASGI app factory reading settings from the environment. Single worker:
-# the saved-experiment store is a single-writer SQLite connection (see DEPLOYMENT_CP7.md §3).
-ExecStart=/opt/glacial/venv/bin/uvicorn glacial_api.app:create_app --factory \
-    --host 127.0.0.1 --port 8080 --workers 1
+# index.py builds the OwnerMembershipRepository from env and exposes `app`. Do NOT run
+# `glacial_api.app:create_app --factory` — that constructs the app with repo=None, so every
+# /api/trading/* route returns 403 (no tenant membership). Single worker: the saved-experiment
+# store is a single-writer SQLite connection (see DEPLOYMENT_CP7.md §3).
+Environment=PYTHONPATH=/opt/glacial/src
+ExecStart=/opt/glacial/venv/bin/uvicorn index:app --host 127.0.0.1 --port 8080 --workers 1
 # Liveness gate for the deploy: readiness is health-checked out of band (see §5).
 Restart=on-failure
 RestartSec=3
