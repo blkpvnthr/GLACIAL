@@ -46,6 +46,13 @@ import { OptimizationEditor } from '../components/OptimizationEditor'
 import { OptimizationVisualization } from '../components/OptimizationVisualization'
 import { ComparativeBenchmark } from '../components/ComparativeBenchmark'
 import {
+  ObservatoryIntro, WhatAmILookingAt, WhatIsAtlasDoing, WhyDoesThisMatter, UnderstandTheScience,
+} from '../components/InterpretationPanels'
+import { useAutonomousObservation } from '../api/useAutonomousObservation'
+import { observedAlgorithm, observationModeInfo, type ObservationModeKey } from '../observationLogic'
+import { getAlgorithmExplanation } from '../education'
+import { narrate } from '../narration'
+import {
   benchmarkRequests, outcomeFromRecord, senseOfRequest, summarizeComparison,
   type BenchmarkOutcome, type ComparisonSummary,
 } from '../compareLogic'
@@ -349,6 +356,7 @@ export default function QuantumObservatoryPage() {
   const setRecord = useObservatory((s) => s.setRecord)
   const selectBasis = useObservatory((s) => s.selectBasis)
   const setMode = useObservatory((s) => s.setMode)
+  const setLoop = useObservatory((s) => s.setLoop)
 
   const [source, setSource] = useState<Source>('fixture')
   const [submitting, setSubmitting] = useState(false)
@@ -368,21 +376,23 @@ export default function QuantumObservatoryPage() {
   const optFrozenLenRef = useRef(0)
   const finalizingRef = useRef(false)
 
+  // CP7.1 observation-first: the Observatory OPENS in autonomous observation (the controller drives
+  // a continuously-animated view of genuine ATLAS computation). Any manual interaction (submit /
+  // history / replay / benchmark) switches to 'manual'; a control resumes autonomous observation.
+  const [observing, setObserving] = useState<'autonomous' | 'manual'>('autonomous')
+  // Background scientific workloads are OFF by default (opt-in; ATLAS must enable them service-side).
+  const backgroundEnabled = import.meta.env.VITE_OBS_BACKGROUND === '1'
+  const auto = useAutonomousObservation(observing === 'autonomous', backgroundEnabled)
+  // Leaving autonomous observation turns OFF continuous looping so manual playback behaves normally
+  // (a loaded run shows its final state, paused, for the user to drive).
+  const goManual = () => { setObserving('manual'); setLoop(false) }
+
   // Subscribe to the backend WS proxy the moment there is a live run (buffer-replay → no missed
   // events). The hook resumes via after_seq + dedups by seq, and tears down on runId change.
   const stream = useObservatoryStream({
     runId: liveRunId,
     enabled: mode === 'live_execution' && !!liveRunId,
   })
-
-  // Populate the workstation with a genuine captured run on first load (explicitly a fixture).
-  useEffect(() => {
-    if (!useObservatory.getState().record) {
-      setRecord(SAMPLE_RUNS[0].record)
-      setSource('fixture')
-      setMode('recorded_playback')
-    }
-  }, [setRecord, setMode])
 
   // Load a RunRecord into the viewer under an explicit mode (recorded vs historical).
   const loadRecord = (r: RunRecord, src: Source, m: ObservatoryMode) => {
@@ -394,6 +404,7 @@ export default function QuantumObservatoryPage() {
 
   // History click → historical_replay (same recorded rendering, labelled historical).
   const loadFromHistory = (r: RunRecord, src: Source) => {
+    goManual()         // explicit user navigation leaves autonomous observation
     setLiveRunId(null) // leaving any live stream
     loadRecord(r, src, 'historical_replay')
   }
@@ -427,6 +438,7 @@ export default function QuantumObservatoryPage() {
   // Shared by fresh submits AND by "Rerun" of a saved experiment (which already re-submitted the
   // stored request to ATLAS and hands us the NEW run_id).
   const enterLive = (runId: string, req: ExperimentRequest | null, status?: RunStatus, kind: LiveKind = 'experiment') => {
+    goManual()               // a user-submitted / rerun workload leaves autonomous observation
     setSubmitError(null)
     finalizingRef.current = false
     setOptVizPaused(false)   // a fresh run starts un-paused
@@ -492,6 +504,7 @@ export default function QuantumObservatoryPage() {
   }
 
   const runBenchmark = async (req: OptimizationRequest, algorithms: string[]) => {
+    goManual()               // benchmarking is an explicit advanced action
     setBenchmarking(true)
     setBenchSummary(null)
     const objType = (req.objective as { type?: string })?.type ?? 'objective'
@@ -545,9 +558,48 @@ export default function QuantumObservatoryPage() {
     : (nQubits ? String(nQubits) : '—')
   const stripStatus = liveMode ? (stream.lifecycle ?? 'submitted') : (record?.status ?? '—')
 
+  // ── CP7.2 scientific-interpretation derivations (genuine metadata only) ──
+  const autonomous = observing === 'autonomous'
+  const obsAlgo = observedAlgorithm(record)
+  const explanation = getAlgorithmExplanation(obsAlgo.id, { id: obsAlgo.id, isQuantum: obsAlgo.isQuantum })
+  const optimizationView = result?.optimization ?? null
+  // Honest mode for the badge + narration: the autonomous controller's §7 label when autonomous,
+  // else the manual flow's derived mode.
+  const manualLiveActive = liveMode && !!liveRunId && !isTerminal(stream.lifecycle ?? 'submitted')
+  const modeInfo = autonomous
+    ? auto.modeInfo
+    : observationModeInfo({ record, atlasAvailable: true, liveActive: manualLiveActive,
+                            manualHistorical: mode === 'historical_replay' })
+  const narrationKey: ObservationModeKey = autonomous
+    ? auto.modeInfo.key
+    : optView ? 'CLASSICAL_OPTIMIZATION'
+    : manualLiveActive ? 'LIVE_COMPUTATION'
+    : mode === 'historical_replay' ? 'HISTORICAL_REPLAY' : 'AUTOMATIC_REPLAY'
+  const narrationText = narrate({
+    modeKey: narrationKey,
+    isQuantum: !optView,
+    status: manualLiveActive ? stream.lifecycle : null,
+    layerIndex, layerCount: sel.total,
+    converged: optimizationView?.convergence === 'converged' || optimizationView?.convergence === 'optimal',
+  })
+
   return (
     <>
-      {/* ---- top status strip ---- */}
+      {/* ───────────────── A. Observatory introduction ───────────────── */}
+      <ObservatoryIntro modeInfo={modeInfo} atlasAvailable={autonomous ? auto.atlasAvailable : true} />
+
+      {/* Observation/manual toggle — resume the passive autonomous experience from manual mode. */}
+      {!autonomous && (
+        <div className="obs-manualbar" style={{ alignItems: 'center' }}>
+          <span className="muted" style={{ fontSize: 11.5 }}>Manual mode — you are driving the Observatory.</span>
+          <button className="cengine-btn obs-resume" style={{ marginLeft: 'auto' }}
+            onClick={() => setObserving('autonomous')} aria-label="Resume autonomous observation">
+            ▶ Resume autonomous observation
+          </button>
+        </div>
+      )}
+
+      {/* ───────────────── B. Autonomous computational preview (status strip) ───────────────── */}
       <div className="obs-strip">
         <StripItem label="Algorithm" value={stripAlgorithm} accent />
         <StripItem label="Backend" value={result?.executing_backend ?? result?.selected_backend ?? '—'} />
@@ -563,59 +615,14 @@ export default function QuantumObservatoryPage() {
         />
         <StripItem label="Runtime" value={!liveMode && rtMs != null ? `${rtMs} ms` : '—'} />
         <div className="obs-strip__item" style={{ marginLeft: 'auto' }}>
-          <ModeBadge mode={mode} connected={stream.connected} lifecycle={stream.lifecycle} />
+          {autonomous
+            ? <Pill tone={modeInfo.tone}>{modeInfo.label}{auto.liveRunId ? ' · live' : ''}</Pill>
+            : <ModeBadge mode={mode} connected={stream.connected} lifecycle={stream.lifecycle} />}
         </div>
       </div>
 
-      {/* ---- 3-column workstation ---- */}
-      <div className="obs-grid">
-        {/* left: problem + submit */}
-        <div className="obs-col">
-          <Card
-            title="Problem Formulation"
-            right={<DataStateBadge
-              state={liveMode ? (stream.connected ? 'ok' : 'stale') : source === 'live' ? 'ok' : 'stale'}
-              detail={liveMode ? 'live ATLAS stream' : source === 'live' ? 'live ATLAS run' : 'captured fixture'}
-            />}
-          >
-            {liveMode ? (
-              <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '3px 10px', fontSize: 11.5 }}>
-                <span className="muted">run</span><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{liveRunId ?? '—'}</span>
-                <span className="muted">algorithm</span><span>{stripAlgorithm}</span>
-                <span className="muted">qubits</span><span>{stripQubits}</span>
-                <span className="muted">status</span><span>{stripStatus}</span>
-                <span className="muted">stream</span><span>{stream.connected ? 'connected (live)' : 'connecting…'}</span>
-                <span className="muted">events</span><span className="num">{stream.events.length}{stream.lastSeq != null ? ` · seq ${stream.lastSeq}` : ''}</span>
-              </div>
-            ) : record ? (
-              <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '3px 10px', fontSize: 11.5 }}>
-                <span className="muted">run</span><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{record.run_id}</span>
-                <span className="muted">kind</span><span>{record.kind}</span>
-                <span className="muted">algorithm</span><span>{reqField(record, 'algorithm') ?? '—'}</span>
-                <span className="muted">representation</span><span>{result?.actual_representation ?? reqField(record, 'representation') ?? '—'}</span>
-                <span className="muted">precision</span><span>{result?.precision ?? '—'}</span>
-                <span className="muted">status</span><span>{record.status}</span>
-                <span className="muted">source</span><span>{mode === 'historical_replay' ? 'historical run (recorded)' : source === 'live' ? 'live ATLAS execution (recorded)' : 'captured fixture (recorded)'}</span>
-              </div>
-            ) : (
-              <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>No experiment loaded.</div>
-            )}
-          </Card>
-          <div className="obs-submit-toggle" role="tablist" aria-label="Submission mode">
-            <button role="tab" aria-selected={submitMode === 'experiment'}
-              className={`obs-submit-toggle__btn ${submitMode === 'experiment' ? 'obs-submit-toggle__btn--active' : ''}`}
-              onClick={() => setSubmitMode('experiment')}>Quantum experiment</button>
-            <button role="tab" aria-selected={submitMode === 'optimization'}
-              className={`obs-submit-toggle__btn ${submitMode === 'optimization' ? 'obs-submit-toggle__btn--active' : ''}`}
-              onClick={() => setSubmitMode('optimization')}>Optimization</button>
-          </div>
-          {submitMode === 'experiment'
-            ? <AlgorithmSelector onSubmit={submit} submitting={submitting} error={submitError} />
-            : <OptimizationEditor onSubmit={submitOptimization} onBenchmark={runBenchmark}
-                submitting={submitting} benchmarking={benchmarking} error={submitError} />}
-        </div>
-
-        {/* center: the dominant Q-sphere — or the optimization workspace for classical workloads */}
+      {/* ───────────────── B (viz) + C (what am I looking at) ───────────────── */}
+      <div className="obs-observation-grid">
         <div className="obs-col obs-col--center">
           {optView ? (
             <OptimizationVisualization
@@ -635,32 +642,82 @@ export default function QuantumObservatoryPage() {
             </>
           )}
         </div>
-
-        {/* right: telemetry + inspector + measurements */}
         <div className="obs-col">
-          <TelemetryPanel />
+          <WhatAmILookingAt narration={narrationText} explanation={explanation} isQuantum={!optView} />
           <StateInspector state={sel.state} nQubits={nQubits} label={sel.label} selectedBasis={selectedBasis} />
           <MeasurementPanel result={result} selectedBasis={selectedBasis} onSelect={selectBasis} />
         </div>
       </div>
 
-      {/* ---- bottom: circuit, convergence + verification, history ---- */}
-      <CircuitExplorer circuit={result?.circuit ?? null} highlighted={highlighted} />
+      {/* ───────────────── D (what is ATLAS doing) + E (why it matters) ───────────────── */}
       <div className="obs-split">
-        <ConvergencePanel result={result} liveTrajectory={liveMode ? stream.trajectory : undefined} />
-        <VerificationPanel result={result} />
+        <WhatIsAtlasDoing explanation={explanation} optimization={optimizationView} />
+        <WhyDoesThisMatter explanation={explanation} />
       </div>
-      <ComparativeBenchmark summary={benchSummary} problemLabel={benchLabel} running={benchmarking}
-        onClear={() => { setBenchSummary(null); setBenchLabel('') }} />
-      <ExperimentHistory
-        activeId={(liveMode ? liveRunId : record?.run_id) ?? null}
-        onLoad={loadFromHistory}
-        currentRecord={record}
-        currentSource={source}
-        currentMode={mode}
-        onReplaySaved={(r) => loadFromHistory(r, 'live')}
-        onEnterLive={enterLive}
-      />
+
+      {/* ───────────────── F (telemetry) + G (understand the science) ───────────────── */}
+      <div className="obs-split">
+        <TelemetryPanel />
+        <UnderstandTheScience />
+      </div>
+
+      {/* Circuit (part of understanding the observed quantum workload). */}
+      <CircuitExplorer circuit={result?.circuit ?? null} highlighted={highlighted} />
+
+      {/* ───────────────── H. Advanced scientific workspace (secondary; collapsed by default) ───────────────── */}
+      {/* Opening the workspace pauses autonomous observation so the view doesn't shift while the user
+          works; "Resume autonomous observation" (above) returns to the passive experience. */}
+      <details className="obs-advanced" onToggle={(e) => { if (e.currentTarget.open && autonomous) goManual() }}>
+        <summary>⚙ Advanced scientific workspace — build experiments, formulate optimization, benchmark, replay, and inspect evidence</summary>
+        <div style={{ fontSize: 11, color: 'var(--text-muted)', margin: '4px 0 10px' }}>
+          Submitting here switches to manual mode (the passive observation pauses); use “Resume autonomous observation” above to return.
+        </div>
+        <div className="obs-grid">
+          <div className="obs-col">
+            <Card title="Problem Formulation"
+              right={<DataStateBadge
+                state={liveMode ? (stream.connected ? 'ok' : 'stale') : source === 'live' ? 'ok' : 'stale'}
+                detail={liveMode ? 'live ATLAS stream' : source === 'live' ? 'live ATLAS run' : 'captured fixture'} />}>
+              {record ? (
+                <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '3px 10px', fontSize: 11.5 }}>
+                  <span className="muted">run</span><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{liveMode ? (liveRunId ?? '—') : record.run_id}</span>
+                  <span className="muted">kind</span><span>{record.kind}</span>
+                  <span className="muted">algorithm</span><span>{stripAlgorithm}</span>
+                  <span className="muted">status</span><span>{stripStatus}</span>
+                  {liveMode && <><span className="muted">events</span><span className="num">{stream.events.length}{stream.lastSeq != null ? ` · seq ${stream.lastSeq}` : ''}</span></>}
+                </div>
+              ) : <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>No run loaded.</div>}
+            </Card>
+            <div className="obs-submit-toggle" role="tablist" aria-label="Submission mode">
+              <button role="tab" aria-selected={submitMode === 'experiment'}
+                className={`obs-submit-toggle__btn ${submitMode === 'experiment' ? 'obs-submit-toggle__btn--active' : ''}`}
+                onClick={() => setSubmitMode('experiment')}>Quantum experiment</button>
+              <button role="tab" aria-selected={submitMode === 'optimization'}
+                className={`obs-submit-toggle__btn ${submitMode === 'optimization' ? 'obs-submit-toggle__btn--active' : ''}`}
+                onClick={() => setSubmitMode('optimization')}>Optimization</button>
+            </div>
+            {submitMode === 'experiment'
+              ? <AlgorithmSelector onSubmit={submit} submitting={submitting} error={submitError} />
+              : <OptimizationEditor onSubmit={submitOptimization} onBenchmark={runBenchmark}
+                  submitting={submitting} benchmarking={benchmarking} error={submitError} />}
+          </div>
+          <div className="obs-col">
+            <ConvergencePanel result={result} liveTrajectory={liveMode ? stream.trajectory : undefined} />
+            <VerificationPanel result={result} />
+          </div>
+        </div>
+        <ComparativeBenchmark summary={benchSummary} problemLabel={benchLabel} running={benchmarking}
+          onClear={() => { setBenchSummary(null); setBenchLabel('') }} />
+        <ExperimentHistory
+          activeId={(liveMode ? liveRunId : record?.run_id) ?? null}
+          onLoad={loadFromHistory}
+          currentRecord={record}
+          currentSource={source}
+          currentMode={mode}
+          onReplaySaved={(r) => loadFromHistory(r, 'live')}
+          onEnterLive={enterLive}
+        />
+      </details>
     </>
   )
 }
