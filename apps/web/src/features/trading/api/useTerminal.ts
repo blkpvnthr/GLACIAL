@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { wsUrl } from './client'
+import { isSupabaseConfigured, supabase } from '@/lib/supabase/client'
 import type { TerminalFrame } from './types'
 
 export interface TerminalLine {
@@ -51,7 +52,7 @@ export function useTerminal(opts: Options) {
     setLines([])
     cursorRef.current = null
 
-    const connect = () => {
+    const connect = async () => {
       if (closedRef.current) return
       setStatus('connecting')
       const params = new URLSearchParams()
@@ -60,9 +61,19 @@ export function useTerminal(opts: Options) {
       if (symbol) params.set('symbol', symbol)
       if (search) params.set('q', search)
       const url = wsUrl(`/ws/trading/${account}/terminal?${params.toString()}`)
+      // The gateway authenticates the socket via the ["bearer", <token>] subprotocol — browsers
+      // cannot set an Authorization header on a WebSocket. Attach the current Supabase token.
+      let token: string | undefined
+      if (isSupabaseConfigured && supabase) {
+        try {
+          const { data } = await supabase.auth.getSession()
+          token = data.session?.access_token
+        } catch { /* no session → connect unauthenticated (gateway will close it) */ }
+      }
+      if (closedRef.current) return
       let ws: WebSocket
       try {
-        ws = new WebSocket(url)
+        ws = token ? new WebSocket(url, ['bearer', token]) : new WebSocket(url)
       } catch {
         scheduleReconnect()
         return
