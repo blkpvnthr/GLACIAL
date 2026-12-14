@@ -17,7 +17,22 @@ environment, NOT here.
 
 from __future__ import annotations
 
-from glacial_api.app import create_app
+import os
+from typing import Mapping, Optional
 
-# Module-level ASGI app Vercel loads as the Function handler.
-app = create_app()
+from glacial_api.app import create_app
+from glacial_api.repo import OwnerMembershipRepository
+
+
+def build_owner_repo(env: Mapping[str, str]) -> Optional[OwnerMembershipRepository]:
+    """Build the single-operator membership repo from env, or None when unconfigured."""
+    email = env.get("GLACIAL_OWNER_EMAIL", "").strip()
+    if not email:
+        return None
+    tenant = (env.get("GLACIAL_OWNER_TENANT_ID", "operator") or "operator").strip()
+    accounts = [a.strip() for a in env.get("GLACIAL_OWNER_ACCOUNTS", "account01,account02").split(",") if a.strip()]
+    return OwnerMembershipRepository(owner_email=email, tenant_id=tenant, accounts=accounts)
+
+
+# Module-level ASGI app the server loads. Gateway URL + owner env come from the environment.
+app = create_app(repo=build_owner_repo(os.environ))
