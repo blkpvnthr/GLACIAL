@@ -176,7 +176,7 @@ def create_app(
         user_id = claims.get("sub")
         if not user_id:
             raise Unauthenticated("token has no subject")
-        memberships = tuple(repo.memberships_for(user_id)) if repo else ()
+        memberships = tuple(repo.memberships_for(user_id, email=claims.get("email"))) if repo else ()
         # Assurance (AAL/recent-auth/session) is derived ONLY from the verified claims.
         return Principal(user_id=user_id, email=claims.get("email"), memberships=memberships,
                          assurance=assurance_from_claims(claims))

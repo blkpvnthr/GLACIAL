@@ -62,7 +62,7 @@ class ServiceAuthorization:
 
 
 class MembershipRepository(Protocol):
-    def memberships_for(self, user_id: str) -> list[TenantMembership]: ...
+    def memberships_for(self, user_id: str, *, email: Optional[str] = None) -> list[TenantMembership]: ...
     def accounts_for_tenant(self, tenant_id: str) -> list[str]: ...
     # ── authorization lookups (M0) ──
     def entitlement_for(self, tenant_id: str) -> Optional[Entitlement]: ...
@@ -98,7 +98,7 @@ class InMemoryMembershipRepository:
         self._onboarding = onboarding or {}
         self._service_authz = service_authorizations or {}
 
-    def memberships_for(self, user_id: str) -> list[TenantMembership]:
+    def memberships_for(self, user_id: str, *, email: Optional[str] = None) -> list[TenantMembership]:
         return list(self._memberships.get(user_id, []))
 
     def accounts_for_tenant(self, tenant_id: str) -> list[str]:
