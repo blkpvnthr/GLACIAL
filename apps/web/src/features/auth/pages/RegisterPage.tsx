@@ -49,7 +49,7 @@ export default function RegisterPage() {
   if (sent) {
     return (
       <AuthShell
-        eyebrow="Financial Intelligence"
+        eyebrow="Investment Intelligence"
         title="Check your email"
         subtitle={<>We sent a verification link to <strong>{email.trim()}</strong>. Open it to activate your account.</>}
         footer={<><Link className="ga-link" to="/login">Return to sign in</Link></>}
@@ -69,7 +69,7 @@ export default function RegisterPage() {
 
   return (
     <AuthShell
-      eyebrow="Financial Intelligence"
+      eyebrow="Investment Intelligence"
       title="Create your account"
       subtitle="One account for strategy research, verification, and deployment."
       footer={<>Already have an account? <Link className="ga-link" to="/login">Sign in</Link></>}

@@ -13,7 +13,7 @@ export default function LegalPage({ kind }: { kind: 'terms' | 'privacy' }) {
     <AuthShell
       eyebrow="Legal"
       title={title}
-      subtitle="GLACIAL Financial Intelligence"
+      subtitle="GLACIAL Investment Intelligence"
       footer={<Link className="ga-link" to="/login">Back to sign in</Link>}
     >
       <div className="ga-center" style={{ marginTop: 20 }}>

@@ -123,7 +123,7 @@ export default function GlacialLayout() {
                      style={{ display: 'block', flex: '0 0 46px', objectFit: 'contain' }} />
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
                   <span style={{ fontSize: 16, fontWeight: 700, letterSpacing: '0.2em', lineHeight: 1.15, color: 'var(--text, #1f2937)' }}>GLACIAL</span>
-                  <span style={{ fontSize: 8, letterSpacing: '0.24em', lineHeight: 1.15, color: 'var(--text-muted)' }}>FINANCIAL INTELLIGENCE</span>
+                  <span style={{ fontSize: 8, letterSpacing: '0.24em', lineHeight: 1.15, color: 'var(--text-muted)' }}>INVESTMENT INTELLIGENCE</span>
                 </div>
               </div>
             )}

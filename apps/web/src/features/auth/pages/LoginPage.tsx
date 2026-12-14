@@ -64,7 +64,7 @@ export default function LoginPage() {
 
   return (
     <AuthShell
-      eyebrow="Financial Intelligence"
+      eyebrow="Investment Intelligence"
       title="Sign in to GLACIAL"
       subtitle="Describe, verify, optimize, and deploy algorithmic trading strategies."
       footer={

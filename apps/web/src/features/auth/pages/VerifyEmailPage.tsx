@@ -70,7 +70,7 @@ export default function VerifyEmailPage() {
   if (phase === 'verified') {
     return (
       <AuthShell
-        eyebrow="Financial Intelligence"
+        eyebrow="Investment Intelligence"
         title="Email verified"
         subtitle="Your account is active. Welcome to GLACIAL."
       >
@@ -89,7 +89,7 @@ export default function VerifyEmailPage() {
   // 'pending' and 'error' both offer a resend path.
   return (
     <AuthShell
-      eyebrow="Financial Intelligence"
+      eyebrow="Investment Intelligence"
       title={phase === 'error' ? 'Verification failed' : 'Verify your email'}
       subtitle={
         phase === 'error'
