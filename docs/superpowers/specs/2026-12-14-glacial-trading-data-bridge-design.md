@@ -119,13 +119,23 @@ token because of the multi-issuer change.
   default, a no-op).
 
 ### 4d. Backend — JWT forwarding (`adapters/cengine.py` + `app.py` + market-data router)
-- `GatewayTransport.get_json(path, token: str | None = None)`; `HttpGatewayTransport`
-  attaches `Authorization: Bearer <token>` + the gateway anon `apikey` header when a token is
-  present. `FixtureGatewayTransport` ignores it (tests).
-- Thread the request's bearer explicitly: the route reads `Authorization`, passes it to
-  `_adapter_read(method, tenant, account, token)` → `adapter.<method>(tenant, account, token)`
-  → `transport.get_json(path, token)`. Same for `build_market_data_router`.
-- No ContextVars (keep it explicit + unit-testable).
+- **Mechanism (revised during planning):** the `CEngineReadOnlyAdapter` has ~20 methods, all
+  funnelling through `transport.get_json(path)`. Threading a `token` param through every one is
+  pervasive churn. Instead use a **request-scoped `ContextVar`**
+  `gateway_bearer: ContextVar[Optional[str]]` (in `adapters/cengine.py`), set by a small **async**
+  dependency `bind_gateway_bearer(authorization: Optional[str] = Header(None))` that stores the
+  raw bearer. `HttpGatewayTransport.get_json` reads `gateway_bearer.get()` and, when present,
+  attaches `Authorization: Bearer <token>` + the gateway anon `apikey` header. `FixtureGatewayTransport`
+  ignores it.
+- **Why async-dependency, not sync-dep / middleware:** FastAPI runs *sync* dependencies in a
+  threadpool (ContextVar writes don't propagate back) and Starlette's `BaseHTTPMiddleware` runs the
+  endpoint in a separate task (ContextVar writes don't propagate). An **async** dependency runs in
+  the endpoint's own task, so the write is visible to the (synchronous) adapter/`httpx` call inside
+  the endpoint. Verified-correct propagation path.
+- **Wiring:** add `dependencies=[Depends(bind_gateway_bearer)]` to the market-data `APIRouter`, and
+  `Depends(bind_gateway_bearer)` to each inline `/api/trading/*` read route. Adapter methods are
+  **unchanged** (no signature churn). Testable by setting the ContextVar directly, or by testing
+  `HttpGatewayTransport.get_json` with the var set/unset.
 
 ### 4e. Backend — production wiring (`services/api/index.py`)
 - Construct `OwnerMembershipRepository` from env and pass to `create_app(repo=…)` so the
