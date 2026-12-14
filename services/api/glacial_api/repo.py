@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Optional, Protocol
 
 from .security.principal import TenantMembership
+from .security.roles import Role
 
 
 # ───────────────────────────── authorization domain types ──────────────────────────
@@ -121,3 +122,43 @@ class InMemoryMembershipRepository:
 
     def service_authorization(self, authorization_id: str) -> Optional[ServiceAuthorization]:
         return self._service_authz.get(authorization_id)
+
+
+class OwnerMembershipRepository:
+    """Single-operator membership repo: the configured owner email maps to one tenant
+    owning the configured accounts. READ-only; no live-trading authorization.
+
+    # FUTURE: replace with a PostgresMembershipRepository (service-role psycopg3, like
+    # PostgresUniverseRepository) keyed on tenant_memberships + tenant_accounts +
+    # brokerage_connections, so each user sees their own connected Alpaca accounts.
+    """
+
+    def __init__(self, owner_email: str, tenant_id: str, accounts: list[str]) -> None:
+        self._owner_email = owner_email.strip().lower()
+        self._tenant_id = tenant_id
+        self._accounts = list(accounts)
+
+    def memberships_for(self, user_id: str, *, email: Optional[str] = None) -> list[TenantMembership]:
+        if email and email.strip().lower() == self._owner_email:
+            return [TenantMembership(tenant_id=self._tenant_id, role=Role.OWNER)]
+        return []
+
+    def accounts_for_tenant(self, tenant_id: str) -> list[str]:
+        return list(self._accounts) if tenant_id == self._tenant_id else []
+
+    def entitlement_for(self, tenant_id: str) -> Optional[Entitlement]:
+        if tenant_id == self._tenant_id:
+            return Entitlement(plan="premium", status="active", live_trading_capable=False)
+        return None
+
+    def trading_authorization_for(self, tenant_id: str, account: str) -> Optional[TradingAuthorization]:
+        return None  # read-only product: no live-trading authorization exists
+
+    def user_requires_mfa(self, user_id: str) -> bool:
+        return False  # no active live-trading authorization → no mandatory MFA
+
+    def onboarding_for(self, user_id: str, tenant_id: str) -> Optional[OnboardingState]:
+        return None
+
+    def service_authorization(self, authorization_id: str) -> Optional[ServiceAuthorization]:
+        return None
