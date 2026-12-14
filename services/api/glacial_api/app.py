@@ -25,6 +25,7 @@ from .adapters.cengine import (
     CEngineReadOnlyAdapter,
     FixtureGatewayTransport,
     HttpGatewayTransport,
+    bind_gateway_bearer,
 )
 from .authorization import AuthorizationService, AuthzReason, Decision
 from .config import Settings, load_settings
@@ -292,7 +293,8 @@ def create_app(
             raise CrossTenantDenied(f"account {account!r} is not owned by this tenant")
 
     @app.get("/api/trading/accounts")
-    async def trading_accounts(ctx: tuple = Depends(current_tenant)) -> dict[str, Any]:
+    async def trading_accounts(ctx: tuple = Depends(current_tenant),
+                               _b: None = Depends(bind_gateway_bearer)) -> dict[str, Any]:
         tenant_id, _ = ctx
         accounts = []
         for a in (repo.accounts_for_tenant(tenant_id) if repo else []):
@@ -317,26 +319,31 @@ def create_app(
             return _unavailable(account, f"upstream unavailable: {type(exc).__name__}")
 
     @app.get("/api/trading/{account}/portfolio")
-    async def t_portfolio(account: str, ctx: tuple = Depends(current_tenant)) -> Any:
+    async def t_portfolio(account: str, ctx: tuple = Depends(current_tenant),
+                          _b: None = Depends(bind_gateway_bearer)) -> Any:
         return _adapter_read("portfolio", ctx[0], account)
 
     @app.get("/api/trading/{account}/positions")
-    async def t_positions(account: str, ctx: tuple = Depends(current_tenant)) -> Any:
+    async def t_positions(account: str, ctx: tuple = Depends(current_tenant),
+                          _b: None = Depends(bind_gateway_bearer)) -> Any:
         return _adapter_read("positions", ctx[0], account)
 
     @app.get("/api/trading/{account}/orders")
-    async def t_orders(account: str, ctx: tuple = Depends(current_tenant)) -> Any:
+    async def t_orders(account: str, ctx: tuple = Depends(current_tenant),
+                       _b: None = Depends(bind_gateway_bearer)) -> Any:
         return _adapter_read("orders", ctx[0], account)
 
     @app.get("/api/trading/{account}/runtime/status")
-    async def t_status(account: str, ctx: tuple = Depends(current_tenant)) -> Any:
+    async def t_status(account: str, ctx: tuple = Depends(current_tenant),
+                       _b: None = Depends(bind_gateway_bearer)) -> Any:
         return _adapter_read("runtime_status", ctx[0], account)
 
     # M2.8 account-scoped telemetry (SSE). Every subscription is authenticated + tenant/account
     # authorized; every event carries explicit account+tenant ownership; fixture events are
     # labeled test_data so they can never be mistaken for operational telemetry.
     @app.get("/api/trading/{account}/events")
-    async def t_events(account: str, ctx: tuple = Depends(current_tenant)) -> Any:
+    async def t_events(account: str, ctx: tuple = Depends(current_tenant),
+                       _b: None = Depends(bind_gateway_bearer)) -> Any:
         tenant_id, _ = ctx
         _authorize_account(tenant_id, account)  # cross-tenant/unauthorized → 403 before streaming
 
@@ -372,7 +379,8 @@ def create_app(
 
     # Remaining read surfaces have no M2 backend yet → honest 'unavailable' (never fabricated).
     @app.get("/api/trading/{account}/{sub:path}")
-    async def t_other(account: str, sub: str, ctx: tuple = Depends(current_tenant)) -> Any:
+    async def t_other(account: str, sub: str, ctx: tuple = Depends(current_tenant),
+                      _b: None = Depends(bind_gateway_bearer)) -> Any:
         _authorize_account(ctx[0], account)
         return _unavailable(account, f"'{sub}' not available in the M2 read-only foundation")
 

@@ -25,6 +25,8 @@ from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
 
+from ..adapters.cengine import bind_gateway_bearer
+
 # Dependency/closure types supplied by app.create_app (kept loose to avoid import cycles).
 CurrentTenantDep = Callable[..., Any]       # FastAPI dependency → (tenant_id, principal)
 AuthorizeAccount = Callable[[str, str], None]
@@ -43,7 +45,7 @@ def build_market_data_router(
     `app.py` includes this with a single `app.include_router(...)` line, placed before the
     catch-all so the explicit market-data paths win.
     """
-    router = APIRouter()
+    router = APIRouter(dependencies=[Depends(bind_gateway_bearer)])
 
     def _split(symbols: str) -> list[str]:
         return [s.strip().upper() for s in symbols.split(",") if s.strip()]
