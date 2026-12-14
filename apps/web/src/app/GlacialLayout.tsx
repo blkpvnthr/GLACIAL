@@ -118,10 +118,13 @@ export default function GlacialLayout() {
               <img src="/glacial-mark.png" alt="GLACIAL" width={26} height={26}
                    style={{ display: 'block', flex: '0 0 26px', objectFit: 'contain' }} />
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <img src="/glacial-logo.png" alt="GLACIAL" height={30}
-                     style={{ display: 'block', height: 30, width: 'auto', maxWidth: '100%' }} />
-                <div style={{ fontSize: 8, letterSpacing: '0.24em', color: 'var(--text-muted)', paddingLeft: 2 }}>FINANCIAL INTELLIGENCE</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                  <img src="/glacial-mark.png" alt="" width={30} height={30}
+                       style={{ display: 'block', flex: '0 0 30px', objectFit: 'contain' }} />
+                  <span style={{ fontSize: 21, fontWeight: 700, letterSpacing: '0.22em', color: 'var(--text, #1f2937)' }}>GLACIAL</span>
+                </div>
+                <div style={{ fontSize: 8, letterSpacing: '0.24em', color: 'var(--text-muted)', paddingLeft: 39 }}>FINANCIAL INTELLIGENCE</div>
               </div>
             )}
           </div>
